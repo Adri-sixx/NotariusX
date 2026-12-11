@@ -78,7 +78,10 @@ Checkout remains unavailable when the public Midtrans client key or server key i
 Set the server-side `NUXT_TELEGRAM_BOT_TOKEN` environment variable for the
 `@notariusx_receipt_bot` token. Configure the bot webhook URL as
 `https://<your-domain>/api/webhooks/telegram`. The authenticated Dashboard's
-Your Team card links to the bot and can check its connection status.
+Your Team card links to the bot and can check its connection status. Apply
+`supabase/migrations/20261211204000_add_telegram_receipt_queue.sql` so receipt
+photos can be stored in the processing queue. The webhook uses
+`SUPABASE_SERVICE_ROLE_KEY` to insert queue entries.
 
 Check out the [deployment documentation](https://nuxt.com/docs/getting-started/deployment) for more information.
 

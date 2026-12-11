@@ -1,4 +1,6 @@
+import { serverSupabaseServiceRole } from '#supabase/server'
 import { readBody } from 'h3'
+import type { TelegramDatabase } from '../../utils/telegram-database'
 
 type TelegramReceiptImage = {
   fileId: string
@@ -11,7 +13,12 @@ type TelegramIncomingUpdate = {
   updateId: number
   chatId: string
   text: string | null
+  caption: string | null
   receiptImage: TelegramReceiptImage | null
+}
+
+type TelegramApiResponse = {
+  ok: boolean
 }
 
 function isRecord(value: unknown): value is Record<string, unknown> {
@@ -52,8 +59,14 @@ function normalizeTelegramUpdate(value: unknown): TelegramIncomingUpdate | null 
         fileUniqueId: typeof highestResolutionPhoto.file_unique_id === 'string'
           ? highestResolutionPhoto.file_unique_id
           : null,
-        width: typeof highestResolutionPhoto.width === 'number' ? highestResolutionPhoto.width : null,
-        height: typeof highestResolutionPhoto.height === 'number' ? highestResolutionPhoto.height : null
+        width: typeof highestResolutionPhoto.width === 'number'
+          && Number.isSafeInteger(highestResolutionPhoto.width)
+          ? highestResolutionPhoto.width
+          : null,
+        height: typeof highestResolutionPhoto.height === 'number'
+          && Number.isSafeInteger(highestResolutionPhoto.height)
+          ? highestResolutionPhoto.height
+          : null
       }
     : null
 
@@ -61,7 +74,59 @@ function normalizeTelegramUpdate(value: unknown): TelegramIncomingUpdate | null 
     updateId: value.update_id,
     chatId: String(chat.id),
     text: typeof message.text === 'string' ? message.text : null,
+    caption: typeof message.caption === 'string' ? message.caption : null,
     receiptImage
+  }
+}
+
+async function sendTelegramMessage(token: string, chatId: string, text: string) {
+  const response = await $fetch<TelegramApiResponse>(
+    `https://api.telegram.org/bot${token}/sendMessage`,
+    {
+      method: 'POST',
+      body: {
+        chat_id: chatId,
+        text
+      }
+    }
+  )
+
+  if (!response.ok) {
+    throw new Error('Telegram rejected the sendMessage request.')
+  }
+}
+
+async function replySafely(token: string, chatId: string, text: string) {
+  try {
+    await sendTelegramMessage(token, chatId, text)
+  } catch {
+    console.error('[Telegram webhook] Sending a chat reply failed.')
+  }
+}
+
+async function queueReceiptImage(
+  event: Parameters<typeof serverSupabaseServiceRole>[0],
+  update: TelegramIncomingUpdate,
+  image: TelegramReceiptImage
+) {
+  const supabase = serverSupabaseServiceRole<TelegramDatabase>(event)
+  const { error } = await supabase
+    .from('telegram_receipt_queue')
+    .upsert({
+      update_id: update.updateId,
+      chat_id: update.chatId,
+      file_id: image.fileId,
+      file_unique_id: image.fileUniqueId,
+      caption: update.caption,
+      photo_width: image.width,
+      photo_height: image.height
+    }, {
+      onConflict: 'update_id',
+      ignoreDuplicates: true
+    })
+
+  if (error) {
+    throw error
   }
 }
 
@@ -70,19 +135,37 @@ export default defineEventHandler(async (event) => {
     const { telegramBotToken } = useRuntimeConfig(event)
     const update = normalizeTelegramUpdate(await readBody<unknown>(event))
 
-    if (update?.receiptImage && telegramBotToken) {
-      const receiptImageForIngestion = {
-        updateId: update.updateId,
-        chatId: update.chatId,
-        fileId: update.receiptImage.fileId,
-        fileUniqueId: update.receiptImage.fileUniqueId,
-        width: update.receiptImage.width,
-        height: update.receiptImage.height
+    if (!update || !telegramBotToken) {
+      return { ok: true }
+    }
+
+    if (update.receiptImage) {
+      try {
+        await queueReceiptImage(event, update, update.receiptImage)
+      } catch (error) {
+        console.error('[Telegram webhook] Could not queue the receipt photo.', error)
+        await replySafely(
+          telegramBotToken,
+          update.chatId,
+          'I could not queue that receipt photo just now. Please try sending it again.'
+        )
+        return { ok: true }
       }
-      void receiptImageForIngestion
+
+      await replySafely(
+        telegramBotToken,
+        update.chatId,
+        'Receipt photo received and safely queued for processing.'
+      )
+    } else if (update.text) {
+      const reply = update.text === '/start'
+        ? 'Welcome to NotariusX. Send me a receipt photo and I will add it to the processing queue.'
+        : 'Thanks for your message. Send a receipt photo and I will add it to the processing queue.'
+
+      await replySafely(telegramBotToken, update.chatId, reply)
     }
   } catch {
-    // Acknowledge malformed or unexpected updates so Telegram does not retry them.
+    console.error('[Telegram webhook] Could not process the incoming update.')
   }
 
   return { ok: true }
