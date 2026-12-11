@@ -31,8 +31,9 @@ export default defineNuxtConfig({
     }
   },
 
+  // The authenticated dashboard needs Supabase configuration at runtime.
   routeRules: {
-    '/': { prerender: true }
+    '/': { prerender: false }
   },
 
   compatibilityDate: '2026-06-30',
