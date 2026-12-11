@@ -80,11 +80,19 @@ Set the server-side `NUXT_TELEGRAM_BOT_TOKEN` environment variable for the
 `https://<your-domain>/api/webhooks/telegram`. The authenticated Dashboard's
 Your Team card links to the bot and can check its connection status. Apply
 `supabase/migrations/20261211204000_add_telegram_receipt_queue.sql` so receipt
-photos can be stored in the processing queue. The webhook uses
+photos can be stored in the processing queue, then apply
+`supabase/migrations/20261211215000_grant_telegram_receipt_queue_access.sql`
+to grant queue access only to `service_role`. The webhook uses
 `NUXT_SUPABASE_SECRET_KEY` to insert queue entries. In Cloudflare, configure
 `NUXT_PUBLIC_SUPABASE_URL`, `NUXT_PUBLIC_SUPABASE_KEY`, and
 `NUXT_SUPABASE_SECRET_KEY` as Worker runtime variables/secrets; the legacy
 `SUPABASE_SERVICE_ROLE_KEY` name is not a runtime-config override.
+Unprefixed `SUPABASE_URL` and `SUPABASE_KEY` are not Cloudflare runtime-config
+overrides either. `NUXT_PUBLIC_SUPABASE_KEY` is the publishable/anon key; the
+queue requires the server-only `NUXT_SUPABASE_SECRET_KEY` because its table has
+RLS enabled and no public insert policy. Telegram photos are stored in
+`telegram_receipt_queue`; they do not write to `receipts` or `usage_logs` until
+a chat is associated with a workspace and a receipt processor is configured.
 
 Check out the [deployment documentation](https://nuxt.com/docs/getting-started/deployment) for more information.
 

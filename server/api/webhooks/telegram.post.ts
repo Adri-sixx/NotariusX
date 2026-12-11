@@ -26,28 +26,27 @@ function isRecord(value: unknown): value is Record<string, unknown> {
 }
 
 function getErrorDetails(error: unknown) {
+  const details: Record<string, string> = {}
+
   if (error instanceof Error) {
-    return {
-      name: error.name,
-      message: error.message
+    details.name = error.name
+    details.message = error.message
+    if (error.stack) {
+      details.stack = error.stack
     }
   }
 
   if (isRecord(error)) {
-    const details: Record<string, string> = {}
-
     for (const field of ['code', 'message', 'details', 'hint']) {
       if (typeof error[field] === 'string') {
         details[field] = error[field]
       }
     }
-
-    return Object.keys(details).length > 0
-      ? details
-      : { message: 'An unknown database error occurred.' }
   }
 
-  return { message: String(error) }
+  return Object.keys(details).length > 0
+    ? details
+    : { message: String(error) }
 }
 
 function normalizeTelegramUpdate(value: unknown): TelegramIncomingUpdate | null {
@@ -202,8 +201,8 @@ export default defineEventHandler(async (event) => {
 
       await replySafely(telegramBotToken, update.chatId, reply)
     }
-  } catch {
-    console.error('[Telegram webhook] Could not process the incoming update.')
+  } catch (error) {
+    console.error(`[Telegram webhook] Could not process the incoming update: ${JSON.stringify(getErrorDetails(error))}`)
   }
 
   return { ok: true }
