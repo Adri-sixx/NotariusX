@@ -73,6 +73,13 @@ Set the Midtrans Payment Notification URL to
 `https://<your-domain>/api/webhooks/midtrans`.
 Checkout remains unavailable when the public Midtrans client key or server key is missing.
 
+## Telegram Receipt Bot
+
+Set the server-side `NUXT_TELEGRAM_BOT_TOKEN` environment variable for the
+`@notariusx_receipt_bot` token. Configure the bot webhook URL as
+`https://<your-domain>/api/webhooks/telegram`. The authenticated Dashboard's
+Your Team card links to the bot and can check its connection status.
+
 Check out the [deployment documentation](https://nuxt.com/docs/getting-started/deployment) for more information.
 
 ## Renovate integration

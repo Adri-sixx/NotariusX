@@ -175,6 +175,10 @@ const checkoutNotice = ref('')
 const midtransClientKey = computed(() => runtimeConfig.public.midtransClientKey)
 const midtransCheckoutEnabled = ref(false)
 const checkingMidtransConfig = ref(false)
+const telegramPanelOpen = ref(false)
+const telegramStatusLoading = ref(false)
+const telegramStatusError = ref('')
+const telegramStatus = ref<{ connected: boolean, username: string | null } | null>(null)
 
 const availableBillingPlans = [
   { tier: 'starter', ...BILLING_PLANS.starter },
@@ -1229,6 +1233,26 @@ function statusLabel(status: string | null) {
 function billingPlanName(tier: string) {
   return isBillingPlanTier(tier) ? BILLING_PLANS[tier].name : 'Workspace'
 }
+
+async function refreshTelegramStatus() {
+  telegramStatusError.value = ''
+  telegramStatusLoading.value = true
+
+  try {
+    telegramStatus.value = await $fetch<{ connected: boolean, username: string | null }>('/api/telegram/status')
+  } catch (error) {
+    telegramStatusError.value = error instanceof Error
+      ? error.message
+      : 'Unable to check Telegram bot status. Please try again.'
+  } finally {
+    telegramStatusLoading.value = false
+  }
+}
+
+function openTelegramPanel() {
+  telegramPanelOpen.value = true
+  void refreshTelegramStatus()
+}
 </script>
 
 <template>
@@ -1423,18 +1447,122 @@ function billingPlanName(tier: string) {
               YOUR TEAM
             </p>
             <h3>Build a stronger<br>team.</h3>
-            <UButton
-              color="neutral"
-              class="add-member-button"
-              @click="memberFormOpen = !memberFormOpen; memberError = ''"
-            >
-              {{ memberFormOpen ? 'Close form' : 'Add a team member' }}
-              <template #trailing>
-                <UIcon :name="memberFormOpen ? 'i-lucide-x' : 'i-lucide-plus'" />
-              </template>
-            </UButton>
+            <div class="team-card-actions">
+              <UButton
+                color="neutral"
+                class="add-member-button"
+                @click="memberFormOpen = !memberFormOpen; memberError = ''"
+              >
+                {{ memberFormOpen ? 'Close form' : 'Add a team member' }}
+                <template #trailing>
+                  <UIcon :name="memberFormOpen ? 'i-lucide-x' : 'i-lucide-plus'" />
+                </template>
+              </UButton>
+              <UButton
+                color="neutral"
+                variant="outline"
+                class="telegram-trigger-button"
+                @click="openTelegramPanel"
+              >
+                Telegram receipt bot
+                <template #trailing>
+                  <UIcon name="i-lucide-send" />
+                </template>
+              </UButton>
+            </div>
           </div>
         </section>
+
+        <div
+          v-if="telegramPanelOpen"
+          class="billing-modal-backdrop"
+          @click.self="telegramPanelOpen = false"
+        >
+          <section
+            class="billing-modal telegram-modal"
+            role="dialog"
+            aria-modal="true"
+            aria-labelledby="telegram-modal-title"
+          >
+            <header class="billing-modal-header">
+              <div>
+                <p class="eyebrow">
+                  NOTARIUSX / TELEGRAM
+                </p>
+                <h2 id="telegram-modal-title">
+                  Receipt bot<span class="heading-period">.</span>
+                </h2>
+              </div>
+              <UButton
+                color="neutral"
+                variant="outline"
+                class="billing-close-button"
+                aria-label="Close Telegram panel"
+                @click="telegramPanelOpen = false"
+              >
+                <UIcon name="i-lucide-x" />
+              </UButton>
+            </header>
+
+            <p class="telegram-instructions">
+              Open the bot and send a receipt photo or a message to get started.
+            </p>
+            <a
+              class="telegram-bot-link"
+              href="https://t.me/notariusx_receipt_bot"
+              target="_blank"
+              rel="noopener noreferrer"
+            >
+              Open @notariusx_receipt_bot
+              <UIcon name="i-lucide-arrow-up-right" />
+            </a>
+
+            <div class="telegram-status-row">
+              <div>
+                <span class="eyebrow">BOT STATUS</span>
+                <p
+                  v-if="telegramStatusLoading"
+                  class="telegram-status-value"
+                  role="status"
+                >
+                  Checking connection...
+                </p>
+                <p
+                  v-else-if="telegramStatus?.connected"
+                  class="telegram-status-value telegram-status-connected"
+                  role="status"
+                >
+                  Connected{{ telegramStatus.username ? ` as @${telegramStatus.username}` : '' }}
+                </p>
+                <p
+                  v-else
+                  class="telegram-status-value"
+                  role="status"
+                >
+                  {{ telegramStatusError ? 'Status unavailable' : 'Not connected' }}
+                </p>
+              </div>
+              <UButton
+                type="button"
+                color="neutral"
+                variant="outline"
+                class="telegram-refresh-button"
+                :loading="telegramStatusLoading"
+                :disabled="telegramStatusLoading"
+                @click="refreshTelegramStatus"
+              >
+                Refresh status
+              </UButton>
+            </div>
+            <p
+              v-if="telegramStatusError"
+              class="notice notice-error"
+              role="alert"
+            >
+              {{ telegramStatusError }}
+            </p>
+          </section>
+        </div>
 
         <div
           v-if="upgradeModalOpen"
@@ -2744,6 +2872,11 @@ function billingPlanName(tier: string) {
   letter-spacing: -0.07em;
 }
 
+.team-card-actions {
+  display: grid;
+  gap: 8px;
+}
+
 .add-member-button {
   min-height: 36px;
   border-radius: 0;
@@ -2752,6 +2885,75 @@ function billingPlanName(tier: string) {
   font-size: 10px;
   font-weight: 600;
   letter-spacing: 0;
+}
+
+.telegram-trigger-button {
+  min-height: 36px;
+  justify-content: space-between;
+  border-radius: 0;
+  border-color: rgba(255, 255, 255, 0.22);
+  color: #f3f5f9;
+  font-size: 10px;
+  letter-spacing: 0;
+}
+
+.telegram-modal {
+  width: min(520px, 100%);
+}
+
+.telegram-instructions {
+  margin: 0 0 16px;
+  color: #aab1bf;
+  font-size: 12px;
+  line-height: 1.6;
+}
+
+.telegram-bot-link {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  color: #a9c2ff;
+  font-size: 12px;
+  font-weight: 650;
+  text-decoration: none;
+}
+
+.telegram-bot-link:hover {
+  color: #d6e2ff;
+}
+
+.telegram-status-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 18px;
+  margin-top: 28px;
+  padding-top: 20px;
+  border-top: 1px solid rgba(255, 255, 255, 0.12);
+}
+
+.telegram-status-value {
+  margin: 8px 0 0;
+  color: #d6dae3;
+  font-size: 12px;
+}
+
+.telegram-status-connected {
+  color: #9bd6b4;
+}
+
+.telegram-refresh-button {
+  min-height: 34px;
+  flex: 0 0 auto;
+  border-radius: 0;
+  border-color: rgba(255, 255, 255, 0.16);
+  color: #d6dae3;
+  font-size: 10px;
+  letter-spacing: 0;
+}
+
+.telegram-status-row + .notice {
+  margin-top: 14px;
 }
 
 .member-form-panel {
@@ -3670,6 +3872,16 @@ function billingPlanName(tier: string) {
   }
 
   .billing-modal-footer :deep(button) {
+    width: 100%;
+    justify-content: center;
+  }
+
+  .telegram-status-row {
+    align-items: flex-start;
+    flex-direction: column;
+  }
+
+  .telegram-refresh-button {
     width: 100%;
     justify-content: center;
   }

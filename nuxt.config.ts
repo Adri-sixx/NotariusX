@@ -25,6 +25,7 @@ export default defineNuxtConfig({
   runtimeConfig: {
     midtransServerKey: '',
     midtransIsProduction: false,
+    telegramBotToken: '',
     public: {
       midtransClientKey: ''
     }
