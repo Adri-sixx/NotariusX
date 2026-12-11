@@ -65,7 +65,7 @@ Configure these server environment variables before enabling checkout:
 NUXT_MIDTRANS_SERVER_KEY=
 NUXT_MIDTRANS_IS_PRODUCTION=false
 NUXT_PUBLIC_MIDTRANS_CLIENT_KEY=
-SUPABASE_SERVICE_ROLE_KEY=
+NUXT_SUPABASE_SECRET_KEY=
 ```
 
 Apply the SQL migration in `supabase/migrations/20261210191600_add_midtrans_billing.sql`.
@@ -81,7 +81,10 @@ Set the server-side `NUXT_TELEGRAM_BOT_TOKEN` environment variable for the
 Your Team card links to the bot and can check its connection status. Apply
 `supabase/migrations/20261211204000_add_telegram_receipt_queue.sql` so receipt
 photos can be stored in the processing queue. The webhook uses
-`SUPABASE_SERVICE_ROLE_KEY` to insert queue entries.
+`NUXT_SUPABASE_SECRET_KEY` to insert queue entries. In Cloudflare, configure
+`NUXT_PUBLIC_SUPABASE_URL`, `NUXT_PUBLIC_SUPABASE_KEY`, and
+`NUXT_SUPABASE_SECRET_KEY` as Worker runtime variables/secrets; the legacy
+`SUPABASE_SERVICE_ROLE_KEY` name is not a runtime-config override.
 
 Check out the [deployment documentation](https://nuxt.com/docs/getting-started/deployment) for more information.
 

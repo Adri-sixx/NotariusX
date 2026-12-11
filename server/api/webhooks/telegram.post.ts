@@ -25,6 +25,31 @@ function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === 'object' && value !== null && !Array.isArray(value)
 }
 
+function getErrorDetails(error: unknown) {
+  if (error instanceof Error) {
+    return {
+      name: error.name,
+      message: error.message
+    }
+  }
+
+  if (isRecord(error)) {
+    const details: Record<string, string> = {}
+
+    for (const field of ['code', 'message', 'details', 'hint']) {
+      if (typeof error[field] === 'string') {
+        details[field] = error[field]
+      }
+    }
+
+    return Object.keys(details).length > 0
+      ? details
+      : { message: 'An unknown database error occurred.' }
+  }
+
+  return { message: String(error) }
+}
+
 function normalizeTelegramUpdate(value: unknown): TelegramIncomingUpdate | null {
   if (
     !isRecord(value)
@@ -109,6 +134,16 @@ async function queueReceiptImage(
   update: TelegramIncomingUpdate,
   image: TelegramReceiptImage
 ) {
+  const config = useRuntimeConfig(event)
+
+  if (!config.public.supabase.url) {
+    throw new Error('Supabase URL is missing. Set NUXT_PUBLIC_SUPABASE_URL at runtime.')
+  }
+
+  if (!config.supabase.secretKey && !config.supabase.serviceKey) {
+    throw new Error('Supabase server key is missing. Set NUXT_SUPABASE_SECRET_KEY at runtime.')
+  }
+
   const supabase = serverSupabaseServiceRole<TelegramDatabase>(event)
   const { error } = await supabase
     .from('telegram_receipt_queue')
@@ -143,7 +178,10 @@ export default defineEventHandler(async (event) => {
       try {
         await queueReceiptImage(event, update, update.receiptImage)
       } catch (error) {
-        console.error('[Telegram webhook] Could not queue the receipt photo.', error)
+        console.error(`[Telegram webhook] Could not queue the receipt photo: ${JSON.stringify({
+          updateId: update.updateId,
+          ...getErrorDetails(error)
+        })}`)
         await replySafely(
           telegramBotToken,
           update.chatId,
