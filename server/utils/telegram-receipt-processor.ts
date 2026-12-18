@@ -29,6 +29,19 @@ type OpenAiResponse = {
   }>
 }
 
+type OpenAiResponseFormat
+  = | {
+    type: 'json_schema'
+    json_schema: {
+      name: 'receipt_details'
+      strict: true
+      schema: Record<string, unknown>
+    }
+  }
+  | {
+    type: 'json_object'
+  }
+
 type CaptionHints = {
   workspace: string | null
   member: string | null
@@ -60,6 +73,69 @@ function getErrorDetails(error: unknown) {
   return Object.keys(details).length > 0
     ? details
     : { message: String(error) }
+}
+
+function getOpenAiErrorDetails(error: unknown) {
+  const errorRecord = isRecord(error) ? error : null
+  const response = errorRecord && isRecord(errorRecord.response)
+    ? errorRecord.response
+    : null
+  const status = typeof errorRecord?.status === 'number'
+    ? errorRecord.status
+    : typeof errorRecord?.statusCode === 'number'
+      ? errorRecord.statusCode
+      : typeof response?.status === 'number'
+        ? response.status
+        : undefined
+  const data = errorRecord?.data ?? response?._data
+  const message = error instanceof Error
+    ? error.message
+    : typeof errorRecord?.message === 'string'
+      ? errorRecord.message
+      : typeof data === 'string'
+        ? data
+        : undefined
+
+  return { status, data, message }
+}
+
+function logOpenAiError(model: string, error: unknown) {
+  const { status, data, message } = getOpenAiErrorDetails(error)
+
+  console.error('OpenAI chat completion failed.', {
+    model,
+    status,
+    data,
+    message
+  })
+}
+
+function isJsonSchemaRejection(error: unknown) {
+  const { status, data, message } = getOpenAiErrorDetails(error)
+  const details = `${message ?? ''} ${JSON.stringify(data ?? '')}`
+
+  return status === 400
+    && /response_format|json_schema|schema|strict/i.test(details)
+}
+
+function supportsTemperature(model: string) {
+  return !/^(?:gpt-5(?:[-.]|$)|o[134](?:-|$))/i.test(model)
+}
+
+function validateImageDataUrl(imageDataUrl: string) {
+  const match = /^data:(image\/[a-z0-9.+-]+);base64,(.+)$/i.exec(imageDataUrl)
+  const base64Data = match?.[2]
+
+  if (!base64Data) {
+    throw new Error('Invalid image data URL.')
+  }
+
+  const validBase64 = /^(?:[A-Za-z0-9+/]{4})*(?:[A-Za-z0-9+/]{2}==|[A-Za-z0-9+/]{3}=)?$/
+    .test(base64Data)
+
+  if (!validBase64 || base64Data.length === 0) {
+    throw new Error('Invalid or truncated image data URL.')
+  }
 }
 
 function normalizeHint(value: string) {
@@ -197,74 +273,99 @@ async function parseReceiptWithOpenAi(
   model: string,
   imageDataUrl: string
 ) {
-  const response = await $fetch<OpenAiResponse>(
-    'https://api.openai.com/v1/chat/completions',
-    {
-      method: 'POST',
-      headers: {
-        'Authorization': `Bearer ${apiKey}`,
-        'Content-Type': 'application/json'
+  validateImageDataUrl(imageDataUrl)
+
+  const createRequestBody = (responseFormat: OpenAiResponseFormat) => ({
+    model,
+    ...(supportsTemperature(model) ? { temperature: 0 } : {}),
+    response_format: responseFormat,
+    messages: [
+      {
+        role: 'system',
+        content: 'Extract receipt details. Use ISO YYYY-MM-DD dates, uppercase three-letter currency codes, and a numeric tax amount or null.'
       },
-      body: {
-        model,
-        temperature: 0,
-        response_format: {
-          type: 'json_schema',
-          json_schema: {
-            name: 'receipt_details',
-            strict: true,
-            schema: {
-              type: 'object',
-              properties: {
-                merchant_name: { type: 'string' },
-                transaction_date: {
-                  type: 'string',
-                  pattern: '^\\d{4}-\\d{2}-\\d{2}$'
-                },
-                total_amount: { type: 'number' },
-                tax_amount: { type: ['number', 'null'] },
-                currency_code: {
-                  type: 'string',
-                  pattern: '^[A-Z]{3}$'
-                },
-                category: { type: 'string' }
-              },
-              required: [
-                'merchant_name',
-                'transaction_date',
-                'total_amount',
-                'tax_amount',
-                'currency_code',
-                'category'
-              ],
-              additionalProperties: false
-            }
-          }
-        },
-        messages: [
+      {
+        role: 'user',
+        content: [
           {
-            role: 'system',
-            content: 'Extract receipt details. Use ISO YYYY-MM-DD dates, uppercase three-letter currency codes, and a numeric tax amount or null.'
+            type: 'text',
+            text: 'Parse this receipt photo.'
           },
           {
-            role: 'user',
-            content: [
-              {
-                type: 'text',
-                text: 'Parse this receipt photo.'
-              },
-              {
-                type: 'image_url',
-                image_url: {
-                  url: imageDataUrl
-                }
-              }
-            ]
+            type: 'image_url',
+            image_url: {
+              url: imageDataUrl
+            }
           }
         ]
       }
+    ]
+  })
+  const schemaResponseFormat: OpenAiResponseFormat = {
+    type: 'json_schema',
+    json_schema: {
+      name: 'receipt_details',
+      strict: true,
+      schema: {
+        type: 'object',
+        properties: {
+          merchant_name: { type: 'string' },
+          transaction_date: {
+            type: 'string',
+            pattern: '^\\d{4}-\\d{2}-\\d{2}$'
+          },
+          total_amount: { type: 'number' },
+          tax_amount: { type: ['number', 'null'] },
+          currency_code: {
+            type: 'string',
+            pattern: '^[A-Z]{3}$'
+          },
+          category: { type: 'string' }
+        },
+        required: [
+          'merchant_name',
+          'transaction_date',
+          'total_amount',
+          'tax_amount',
+          'currency_code',
+          'category'
+        ],
+        additionalProperties: false
+      }
     }
-  )
+  }
+  const requestOptions = (body: ReturnType<typeof createRequestBody>) => ({
+    method: 'POST' as const,
+    headers: {
+      'Authorization': `Bearer ${apiKey}`,
+      'Content-Type': 'application/json'
+    },
+    body
+  })
+  let response: OpenAiResponse
+
+  try {
+    response = await $fetch<OpenAiResponse>(
+      'https://api.openai.com/v1/chat/completions',
+      requestOptions(createRequestBody(schemaResponseFormat))
+    )
+  } catch (error) {
+    logOpenAiError(model, error)
+
+    if (!isJsonSchemaRejection(error)) {
+      throw error
+    }
+
+    try {
+      response = await $fetch<OpenAiResponse>(
+        'https://api.openai.com/v1/chat/completions',
+        requestOptions(createRequestBody({ type: 'json_object' }))
+      )
+    } catch (fallbackError) {
+      logOpenAiError(model, fallbackError)
+      throw fallbackError
+    }
+  }
 
   const content = response.choices?.[0]?.message?.content
 
