@@ -92,7 +92,16 @@ overrides either. `NUXT_PUBLIC_SUPABASE_KEY` is the publishable/anon key; the
 queue requires the server-only `NUXT_SUPABASE_SECRET_KEY` because its table has
 RLS enabled and no public insert policy. Telegram photos are stored in
 `telegram_receipt_queue`; they do not write to `receipts` or `usage_logs` until
-a chat is associated with a workspace and a receipt processor is configured.
+the processor is configured and can resolve a target workspace.
+
+Set `NUXT_OPENAI_API_KEY` and optionally `NUXT_OPENAI_MODEL` (defaults to
+`gpt-4o-mini`) to enable receipt parsing. Set `NUXT_TELEGRAM_PROCESS_SECRET`
+and call `POST /api/telegram/process-receipts` with
+`x-telegram-process-secret` to process queued photos. A caption can select a
+workspace with `Workspace: <business name>` and a member with
+`Member: <member name>` or `Sender: <member name>`. If neither hint is present,
+the processor only runs when exactly one workspace exists. The processor marks
+each queue row `processed` or `failed` and logs failures server-side.
 
 Check out the [deployment documentation](https://nuxt.com/docs/getting-started/deployment) for more information.
 
