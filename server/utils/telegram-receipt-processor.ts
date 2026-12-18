@@ -142,7 +142,7 @@ function normalizeHint(value: string) {
   return value.trim().toLowerCase()
 }
 
-function arrayBufferToBase64(buffer: ArrayBuffer) {
+export function arrayBufferToBase64(buffer: ArrayBuffer) {
   let binary = ''
   const bytes = new Uint8Array(buffer)
 
@@ -268,7 +268,7 @@ async function downloadTelegramPhoto(
   }
 }
 
-async function parseReceiptWithOpenAi(
+export async function parseReceiptWithOpenAi(
   apiKey: string,
   model: string,
   imageDataUrl: string
@@ -511,23 +511,34 @@ async function processQueueRow(
 ) {
   const config = useRuntimeConfig(event)
   const botToken = config.telegramBotToken
-  const apiKey = config.openaiApiKey
 
   if (!botToken) {
     throw new Error('Telegram bot token is not configured.')
   }
+
+  const { dataUrl } = await downloadTelegramPhoto(botToken, row.file_id)
+  await ingestReceiptImage(event, dataUrl, row.caption)
+}
+
+export async function ingestReceiptImage(
+  event: Event,
+  imageDataUrl: string,
+  caption: string | null
+) {
+  const config = useRuntimeConfig(event)
+  const apiKey = config.openaiApiKey
+
   if (!apiKey) {
     throw new Error('OpenAI API key is not configured.')
   }
 
-  const { dataUrl } = await downloadTelegramPhoto(botToken, row.file_id)
   const details = await parseReceiptWithOpenAi(
     apiKey,
     config.openaiModel || 'gpt-4o-mini',
-    dataUrl
+    imageDataUrl
   )
   const supabase = serverSupabaseServiceRole<ReceiptProcessingDatabase>(event)
-  const target = await resolveTarget(supabase, row.caption)
+  const target = await resolveTarget(supabase, caption)
 
   const { error: insertError } = await supabase
     .from('receipts')
@@ -553,6 +564,8 @@ async function processQueueRow(
     target.workspaceId,
     details.transaction_date.slice(0, 7)
   )
+
+  return details
 }
 
 async function markQueueRow(

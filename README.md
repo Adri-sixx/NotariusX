@@ -73,35 +73,18 @@ Set the Midtrans Payment Notification URL to
 `https://<your-domain>/api/webhooks/midtrans`.
 Checkout remains unavailable when the public Midtrans client key or server key is missing.
 
-## Telegram Receipt Bot
-
-Set the server-side `NUXT_TELEGRAM_BOT_TOKEN` environment variable for the
-`@notariusx_receipt_bot` token. Configure the bot webhook URL as
-`https://<your-domain>/api/webhooks/telegram`. The authenticated Dashboard's
-Your Team card links to the bot and can check its connection status. Apply
-`supabase/migrations/20261211204000_add_telegram_receipt_queue.sql` so receipt
-photos can be stored in the processing queue, then apply
-`supabase/migrations/20261211215000_grant_telegram_receipt_queue_access.sql`
-to grant queue access only to `service_role`. The webhook uses
-`NUXT_SUPABASE_SECRET_KEY` to insert queue entries. In Cloudflare, configure
-`NUXT_PUBLIC_SUPABASE_URL`, `NUXT_PUBLIC_SUPABASE_KEY`, and
-`NUXT_SUPABASE_SECRET_KEY` as Worker runtime variables/secrets; the legacy
-`SUPABASE_SERVICE_ROLE_KEY` name is not a runtime-config override.
-Unprefixed `SUPABASE_URL` and `SUPABASE_KEY` are not Cloudflare runtime-config
-overrides either. `NUXT_PUBLIC_SUPABASE_KEY` is the publishable/anon key; the
-queue requires the server-only `NUXT_SUPABASE_SECRET_KEY` because its table has
-RLS enabled and no public insert policy. Telegram photos are stored in
-`telegram_receipt_queue`; they do not write to `receipts` or `usage_logs` until
-the processor is configured and can resolve a target workspace.
+## Receipt Ingestion
 
 Set `NUXT_OPENAI_API_KEY` and optionally `NUXT_OPENAI_MODEL` (defaults to
-`gpt-4o-mini`) to enable receipt parsing. Set `NUXT_TELEGRAM_PROCESS_SECRET`
-and call `POST /api/telegram/process-receipts` with
-`x-telegram-process-secret` to process queued photos. A caption can select a
-workspace with `Workspace: <business name>` and a member with
-`Member: <member name>` or `Sender: <member name>`. If neither hint is present,
-the processor only runs when exactly one workspace exists. The processor marks
-each queue row `processed` or `failed` and logs failures server-side.
+`gpt-4o-mini`) to enable receipt parsing. Authenticated clients can call
+`POST /api/receipts/ingest` with multipart form data containing an `image`
+(or `file`) field. JPEG, PNG, and WebP uploads are accepted up to 20 MB.
+
+An optional `caption` field can select a workspace with
+`Workspace: <business name>` and a member with `Member: <member name>` or
+`Sender: <member name>`. If neither hint is present, ingestion only runs when
+exactly one workspace exists. The endpoint parses the image with OpenAI and
+writes the receipt and monthly usage update directly to Supabase.
 
 Check out the [deployment documentation](https://nuxt.com/docs/getting-started/deployment) for more information.
 
