@@ -58,6 +58,7 @@ const modalMode = ref<'preview' | 'edit'>('preview')
 const saving = ref(false)
 const modalError = ref('')
 const signingOut = ref(false)
+const deletingReceiptId = ref<string | null>(null)
 const photoUrls = ref<Record<string, string>>({})
 const photoLoadError = ref('')
 
@@ -308,6 +309,55 @@ async function signOut() {
   }
 }
 
+async function deleteReceipt(receipt: ReceiptRow) {
+  pageError.value = ''
+
+  if (!workspace.value) {
+    pageError.value = 'Unable to delete this receipt because the workspace is missing.'
+    return
+  }
+
+  deletingReceiptId.value = receipt.id
+
+  try {
+    const { error } = await supabase
+      .from('receipts')
+      .delete()
+      .eq('id', receipt.id)
+      .eq('workspace_id', workspace.value.id)
+
+    if (error) {
+      throw error
+    }
+
+    receipts.value = receipts.value.filter(item => item.id !== receipt.id)
+
+    if (selectedReceipt.value?.id === receipt.id) {
+      closeModal()
+    }
+
+    const storagePath = receipt.drive_file_url
+      ? receiptStoragePath(receipt.drive_file_url)
+      : ''
+
+    if (storagePath) {
+      const { error: storageError } = await supabase.storage
+        .from('receipts')
+        .remove([storagePath])
+
+      if (storageError) {
+        pageError.value = 'Receipt deleted, but its photo could not be removed.'
+      }
+    }
+  } catch (error) {
+    pageError.value = error instanceof Error
+      ? error.message
+      : 'Unable to delete this receipt. Please try again.'
+  } finally {
+    deletingReceiptId.value = null
+  }
+}
+
 function openModal(receipt: ReceiptRow, mode: 'preview' | 'edit') {
   selectedReceipt.value = receipt
   modalMode.value = mode
@@ -552,6 +602,16 @@ onMounted(loadHistory)
                 aria-label="Edit locked after the same calendar day"
               >
                 Locked
+              </button>
+              <button
+                type="button"
+                class="button button-delete"
+                :disabled="deletingReceiptId !== null"
+                :aria-label="`Delete ${receipt.merchant_name || 'receipt'}`"
+                @click="deleteReceipt(receipt)"
+              >
+                <UIcon name="i-lucide-trash-2" />
+                {{ deletingReceiptId === receipt.id ? 'Deleting...' : 'Delete' }}
               </button>
             </div>
           </div>
@@ -1044,6 +1104,22 @@ onMounted(loadHistory)
   background: transparent;
   color: #6f7786;
   cursor: not-allowed;
+}
+
+.button-delete {
+  border-color: rgba(255, 112, 112, 0.34);
+  color: #ff8b8b;
+}
+
+.button-delete:hover:not(:disabled) {
+  border-color: rgba(255, 112, 112, 0.55);
+  background: rgba(255, 112, 112, 0.09);
+  color: #ffb0b0;
+}
+
+.button-delete :deep(svg) {
+  margin-right: 5px;
+  vertical-align: -2px;
 }
 
 .modal-backdrop {
