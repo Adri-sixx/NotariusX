@@ -175,6 +175,23 @@ function formatAmount(receipt: ReceiptRow) {
   }).format(amount)
 }
 
+function receiptStoragePath(value: string) {
+  if (!/^https?:\/\//i.test(value)) {
+    return value
+  }
+
+  try {
+    const url = new URL(value)
+    const match = url.pathname.match(
+      /\/storage\/v1\/object\/(?:public|sign)\/receipts\/(.+)$/
+    )
+
+    return match?.[1] ? decodeURIComponent(match[1]) : ''
+  } catch {
+    return ''
+  }
+}
+
 async function loadHistory() {
   loading.value = true
   pageError.value = ''
@@ -233,13 +250,17 @@ async function loadHistory() {
         return null
       }
 
-      if (/^https?:\/\//i.test(path)) {
-        return [receipt.id, path] as const
+      const storagePath = receiptStoragePath(path)
+
+      if (!storagePath) {
+        return /^https?:\/\//i.test(path)
+          ? [receipt.id, path] as const
+          : null
       }
 
       const { data, error } = await supabase.storage
         .from('receipts')
-        .createSignedUrl(path, 3600)
+        .createSignedUrl(storagePath, 3600)
 
       if (error) {
         return { error: error.message }
@@ -415,7 +436,7 @@ onMounted(loadHistory)
           <p class="eyebrow">
             WORKSPACE / HISTORY
           </p>
-          <h1>Receipt history<span>.</span></h1>
+          <h1>Receipt history<span class="heading-period">.</span></h1>
         </div>
         <p>
           Review uploaded receipts. Same-day edits remain available until the
@@ -715,6 +736,7 @@ onMounted(loadHistory)
   background: #080a0f;
   color: #f5f7fb;
   font-family: Inter, "Helvetica Neue", Arial, sans-serif;
+  letter-spacing: -0.035em;
 }
 
 .topbar {
@@ -736,37 +758,44 @@ onMounted(loadHistory)
 }
 
 .brand {
-  font-size: 18px;
-  font-weight: 700;
+  gap: 11px;
+  font-size: 13px;
+  font-weight: 800;
+  letter-spacing: -0.04em;
 }
 
 .brand-mark {
   display: grid;
-  width: 28px;
-  height: 28px;
+  width: 30px;
+  height: 30px;
   place-items: center;
-  background: #f5f7fb;
-  color: #080a0f;
+  border: 1px solid rgba(255, 255, 255, 0.2);
+  background: #10131b;
+  color: #dce8ff;
+  font-size: 14px;
 }
 
-.brand-accent {
-  color: #9aa3b5;
+.brand-accent,
+.heading-period {
+  color: #74a3ff;
 }
 
 .topbar-right {
   display: flex;
   align-items: center;
-  gap: 18px;
+  gap: 22px;
 }
 
 .user-email {
   color: #9299a8;
-  font-size: 10px;
+  font-size: 12px;
+  letter-spacing: 0;
 }
 
 .history-link {
   color: #aab1bf;
-  font-size: 11px;
+  font-size: 10px;
+  font-weight: 650;
   letter-spacing: 0;
 }
 
@@ -779,43 +808,41 @@ onMounted(loadHistory)
   min-height: 36px;
   border-radius: 0;
   border-color: rgba(255, 255, 255, 0.16);
-  color: #d6dae3;
-  font-size: 10px;
+  color: #f5f7fb;
+  font-size: 11px;
+  font-weight: 650;
   letter-spacing: 0;
 }
 
 .history-content {
-  width: min(1120px, calc(100% - 44px));
+  width: min(100% - 44px, 1240px);
   margin: 0 auto;
-  padding: clamp(48px, 7vw, 92px) 0;
+  padding: clamp(42px, 7vw, 88px) 0 28px;
 }
 
 .page-heading {
   display: flex;
   align-items: end;
   justify-content: space-between;
-  gap: 36px;
-  margin-bottom: 42px;
+  gap: 24px;
+  margin-bottom: 44px;
 }
 
 .eyebrow,
 .card-label {
   margin: 0;
-  color: #9299a8;
+  color: #8caef3;
   font-size: 9px;
   font-weight: 700;
-  letter-spacing: 0.14em;
+  letter-spacing: 0.16em;
 }
 
 .page-heading h1 {
-  margin: 10px 0 0;
+  margin: 12px 0 0;
   font-size: clamp(42px, 7vw, 76px);
-  line-height: 0.95;
-  letter-spacing: -0.07em;
-}
-
-.page-heading h1 span {
-  color: #7f8797;
+  font-weight: 700;
+  line-height: 0.98;
+  letter-spacing: -0.085em;
 }
 
 .page-heading > p {
@@ -823,6 +850,7 @@ onMounted(loadHistory)
   margin: 0;
   color: #aab1bf;
   font-size: 12px;
+  letter-spacing: 0;
   line-height: 1.7;
 }
 
@@ -1138,6 +1166,8 @@ onMounted(loadHistory)
   .page-heading {
     align-items: start;
     flex-direction: column;
+    gap: 14px;
+    margin-bottom: 30px;
   }
 
   .receipt-grid,
