@@ -21,6 +21,7 @@ type ReceiptPatchDatabase = {
           currency_code: string
           category: string
           notes: string | null
+          drive_file_url: string | null
           created_at: string
         }
         Insert: Record<string, never>
@@ -32,6 +33,7 @@ type ReceiptPatchDatabase = {
           currency_code?: string
           category?: string
           notes?: string | null
+          drive_file_url?: string | null
         }
         Relationships: []
       }

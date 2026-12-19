@@ -828,16 +828,16 @@ async function recordReceipt() {
   try {
     const payload = buildReceiptSavePayload(receiptForm)
     const monthYear = payload.transaction_date.slice(0, 7)
-    const userId = user.value?.id
+    const receiptId = crypto.randomUUID()
     let receiptPhotoPath: string | null = null
 
-    if (receiptPhotoFile.value && userId) {
+    if (receiptPhotoFile.value) {
       const extension = receiptPhotoFile.value.type === 'image/png'
         ? 'png'
         : receiptPhotoFile.value.type === 'image/webp'
           ? 'webp'
           : 'jpg'
-      receiptPhotoPath = `${userId}/${crypto.randomUUID()}.${extension}`
+      receiptPhotoPath = `${workspaceId}/receipts/${receiptId}.${extension}`
       const { error: uploadError } = await supabase.storage
         .from('receipts')
         .upload(receiptPhotoPath, receiptPhotoFile.value, {
@@ -853,6 +853,7 @@ async function recordReceipt() {
     const { error: insertError } = await supabase
       .from('receipts')
       .insert({
+        id: receiptId,
         workspace_id: workspaceId,
         member_id: null,
         ...payload,
@@ -862,7 +863,17 @@ async function recordReceipt() {
 
     if (insertError) {
       if (receiptPhotoPath) {
-        await supabase.storage.from('receipts').remove([receiptPhotoPath])
+        const { error: cleanupError } = await supabase.storage
+          .from('receipts')
+          .remove([receiptPhotoPath])
+
+        if (cleanupError) {
+          throw new Error(
+            `${formatStructuredError(insertError, 'Unable to save receipt')}; ${
+              formatStructuredError(cleanupError, 'Unable to clean up uploaded photo')
+            }`
+          )
+        }
       }
       throw insertError
     }
