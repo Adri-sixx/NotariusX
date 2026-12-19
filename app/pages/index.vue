@@ -1,6 +1,7 @@
 <script setup lang="ts">
 /* eslint-disable better-tailwindcss/no-unknown-classes */
 import { BILLING_PLANS, isBillingPlanTier, type BillingPlanTier } from '../../shared/billing-plans'
+import { buildReceiptSavePayload } from '../../shared/receipt-validation'
 
 type MidtransSnapCallbacks = {
   onSuccess?: (result: unknown) => void
@@ -516,17 +517,44 @@ async function loadWorkspace(userId: string) {
 }
 
 function getErrorDetails(error: unknown) {
+  const errorObject = typeof error === 'object' && error !== null
+    ? error as Record<string, unknown>
+    : null
   const message = error instanceof Error
     ? error.message
-    : 'An unexpected error occurred.'
-  const code = typeof error === 'object'
-    && error !== null
-    && 'code' in error
-    && typeof error.code === 'string'
-    ? error.code
+    : typeof errorObject?.message === 'string'
+      ? errorObject.message
+      : 'An unexpected error occurred.'
+  const code = typeof errorObject?.code === 'string'
+    ? errorObject.code
+    : null
+  const details = typeof errorObject?.details === 'string'
+    ? errorObject.details
+    : null
+  const hint = typeof errorObject?.hint === 'string'
+    ? errorObject.hint
+    : null
+  const status = typeof errorObject?.status === 'number'
+    ? errorObject.status
     : null
 
-  return { message, code }
+  return { message, code, details, hint, status }
+}
+
+function formatStructuredError(error: unknown, action: string) {
+  const details = getErrorDetails(error)
+  const code = details.code ?? (details.status ? `HTTP_${details.status}` : 'UNKNOWN')
+  const messages = [details.message]
+
+  if (details.details && details.details !== details.message) {
+    messages.push(details.details)
+  }
+
+  if (details.hint) {
+    messages.push(details.hint)
+  }
+
+  return `${action} [${code}]: ${messages.join(' — ')}`
 }
 
 async function loadWorkspaceActivity(workspaceId: string) {
@@ -798,7 +826,8 @@ async function recordReceipt() {
   let receiptInserted = false
 
   try {
-    const monthYear = receiptForm.transactionDate.slice(0, 7)
+    const payload = buildReceiptSavePayload(receiptForm)
+    const monthYear = payload.transaction_date.slice(0, 7)
     const userId = user.value?.id
     let receiptPhotoPath: string | null = null
 
@@ -826,15 +855,7 @@ async function recordReceipt() {
       .insert({
         workspace_id: workspaceId,
         member_id: null,
-        merchant_name: receiptForm.merchantName.trim(),
-        receipt_number: receiptForm.receiptNumber.trim() || null,
-        transaction_date: receiptForm.transactionDate,
-        transaction_time: receiptForm.transactionTime || null,
-        total_amount: Number(receiptForm.totalAmount),
-        tax_amount: Number(receiptForm.taxOrService || 0),
-        currency_code: receiptForm.currencyCode,
-        category: receiptForm.category,
-        notes: receiptForm.notes.trim() || null,
+        ...payload,
         drive_file_url: receiptPhotoPath,
         status: 'pending'
       })
@@ -885,9 +906,7 @@ async function recordReceipt() {
 
     await loadWorkspaceActivity(workspaceId)
   } catch (error) {
-    const message = error instanceof Error
-      ? error.message
-      : 'Unable to save this receipt. Please try again.'
+    const message = formatStructuredError(error, 'Unable to save receipt')
 
     if (receiptInserted) {
       receiptActionError.value = message
@@ -895,9 +914,10 @@ async function recordReceipt() {
       try {
         await loadWorkspaceActivity(workspaceId)
       } catch (refreshError) {
-        const refreshMessage = refreshError instanceof Error
-          ? refreshError.message
-          : 'Unable to refresh the receipt list.'
+        const refreshMessage = formatStructuredError(
+          refreshError,
+          'Unable to refresh receipt list'
+        )
         receiptActionError.value = `${message} ${refreshMessage}`
       }
     } else {
