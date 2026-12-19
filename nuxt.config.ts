@@ -25,8 +25,6 @@ export default defineNuxtConfig({
   runtimeConfig: {
     midtransServerKey: '',
     midtransIsProduction: false,
-    telegramBotToken: '',
-    telegramProcessSecret: '',
     openaiApiKey: '',
     openaiModel: 'gpt-4o-mini',
     public: {

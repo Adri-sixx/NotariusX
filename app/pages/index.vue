@@ -130,6 +130,19 @@ type Receipt = Record<string, unknown> & {
   created_at?: string
 }
 
+type ReceiptExtraction = {
+  merchant_name: string
+  receipt_number: string
+  transaction_date: string
+  transaction_time: string
+  total_amount: number
+  tax_amount: number
+  currency_code: string
+  tax_or_service: number
+  category: string
+  notes: string
+}
+
 type TeamMember = {
   id: string
   workspace_id: string
@@ -163,6 +176,7 @@ const memberActionPendingId = ref<string | null>(null)
 const memberFormOpen = ref(false)
 const receiptFormOpen = ref(false)
 const submittingReceipt = ref(false)
+const receiptExtracting = ref(false)
 const receiptActionPendingId = ref<string | null>(null)
 const receiptActionError = ref('')
 const receiptFormError = ref('')
@@ -175,10 +189,8 @@ const checkoutNotice = ref('')
 const midtransClientKey = computed(() => runtimeConfig.public.midtransClientKey)
 const midtransCheckoutEnabled = ref(false)
 const checkingMidtransConfig = ref(false)
-const telegramPanelOpen = ref(false)
-const telegramStatusLoading = ref(false)
-const telegramStatusError = ref('')
-const telegramStatus = ref<{ connected: boolean, username: string | null } | null>(null)
+const receiptFileInput = ref<HTMLInputElement | null>(null)
+const receiptPreviewUrl = ref('')
 
 const availableBillingPlans = [
   { tier: 'starter', ...BILLING_PLANS.starter },
@@ -189,48 +201,6 @@ const selectedBillingPlan = computed(() =>
   availableBillingPlans.find(plan => plan.tier === selectedPlanTier.value) ?? availableBillingPlans[0]
 )
 
-const receiptCategories = [
-  'Supplies & Inventory',
-  'Meals & Entertainment',
-  'Travel & Transport',
-  'Software & Utilities',
-  'Other'
-]
-
-const fallbackCurrencyCodes = [
-  'AED', 'ARS', 'AUD', 'BDT', 'BHD', 'BND', 'BRL', 'CAD', 'CHF', 'CLP',
-  'CNY', 'COP', 'CZK', 'DKK', 'EGP', 'EUR', 'GBP', 'HKD', 'HUF', 'IDR',
-  'ILS', 'INR', 'ISK', 'JPY', 'KES', 'KRW', 'KWD', 'LKR', 'MAD', 'MXN',
-  'MYR', 'NGN', 'NOK', 'NPR', 'NZD', 'OMR', 'PEN', 'PHP', 'PKR', 'PLN',
-  'QAR', 'RON', 'RUB', 'SAR', 'SEK', 'SGD', 'THB', 'TRY', 'TWD', 'UAH',
-  'USD', 'VND', 'ZAR'
-]
-
-const currencyCodes = Array.from(new Set([
-  ...(typeof Intl.supportedValuesOf === 'function' ? Intl.supportedValuesOf('currency') : []),
-  ...fallbackCurrencyCodes
-])).sort()
-const currencyDisplayNames = new Intl.DisplayNames(['en'], { type: 'currency' })
-const currencyOptions = currencyCodes.map(code => ({
-  code,
-  name: currencyDisplayNames.of(code) ?? code
-}))
-const filteredCurrencyOptions = computed(() => {
-  const query = currencySearchQuery.value.trim().toLowerCase()
-
-  if (!query) {
-    return currencyOptions
-  }
-
-  return currencyOptions.filter(({ code, name }) =>
-    code.toLowerCase().includes(query) || name.toLowerCase().includes(query)
-  )
-})
-const currencyMenuOpen = ref(false)
-const currencySearchQuery = ref('')
-const activeCurrencyIndex = ref(0)
-const currencySearchInput = ref<HTMLInputElement | null>(null)
-
 function todayDateInput() {
   const today = new Date()
   const year = today.getFullYear()
@@ -240,70 +210,16 @@ function todayDateInput() {
 }
 
 const receiptForm = reactive({
-  memberId: '',
   merchantName: '',
+  receiptNumber: '',
   transactionDate: todayDateInput(),
+  transactionTime: '',
   totalAmount: '',
-  taxAmount: '0',
+  taxOrService: '0',
   category: 'Other',
-  driveFileUrl: '',
-  currencyCode: 'USD'
+  currencyCode: 'USD',
+  notes: ''
 })
-
-function toggleCurrencyMenu() {
-  currencyMenuOpen.value = !currencyMenuOpen.value
-  currencySearchQuery.value = ''
-  activeCurrencyIndex.value = 0
-
-  if (currencyMenuOpen.value) {
-    void nextTick(() => currencySearchInput.value?.focus())
-  }
-}
-
-function selectCurrency(code: string) {
-  receiptForm.currencyCode = code
-  currencyMenuOpen.value = false
-  currencySearchQuery.value = ''
-}
-
-function closeCurrencyMenuOnBlur(event: FocusEvent) {
-  const container = event.currentTarget
-  const nextTarget = event.relatedTarget
-
-  if (!(container instanceof HTMLElement) || !(nextTarget instanceof Node) || !container.contains(nextTarget)) {
-    currencyMenuOpen.value = false
-    currencySearchQuery.value = ''
-  }
-}
-
-function handleCurrencyKeydown(event: KeyboardEvent) {
-  if (event.key === 'Escape') {
-    currencyMenuOpen.value = false
-    currencySearchQuery.value = ''
-    return
-  }
-
-  if (!currencyMenuOpen.value) {
-    return
-  }
-
-  if (event.key === 'ArrowDown') {
-    event.preventDefault()
-    if (filteredCurrencyOptions.value.length) {
-      activeCurrencyIndex.value = Math.min(activeCurrencyIndex.value + 1, filteredCurrencyOptions.value.length - 1)
-    }
-  } else if (event.key === 'ArrowUp') {
-    event.preventDefault()
-    activeCurrencyIndex.value = Math.max(activeCurrencyIndex.value - 1, 0)
-  } else if (event.key === 'Enter') {
-    event.preventDefault()
-    const activeCurrency = filteredCurrencyOptions.value[activeCurrencyIndex.value]
-
-    if (activeCurrency) {
-      selectCurrency(activeCurrency.code)
-    }
-  }
-}
 
 const workspaceForm = reactive({
   businessName: ''
@@ -777,6 +693,94 @@ async function beginPlanCheckout() {
   }
 }
 
+function openReceiptPhotoPicker() {
+  receiptFileInput.value?.click()
+}
+
+function clearReceiptPreviewUrl() {
+  if (receiptPreviewUrl.value) {
+    URL.revokeObjectURL(receiptPreviewUrl.value)
+    receiptPreviewUrl.value = ''
+  }
+}
+
+function resetReceiptPreview() {
+  clearReceiptPreviewUrl()
+  receiptFormOpen.value = false
+  receiptFormError.value = ''
+  receiptForm.merchantName = ''
+  receiptForm.receiptNumber = ''
+  receiptForm.transactionDate = todayDateInput()
+  receiptForm.transactionTime = ''
+  receiptForm.totalAmount = ''
+  receiptForm.taxOrService = '0'
+  receiptForm.category = 'Other'
+  receiptForm.currencyCode = 'USD'
+  receiptForm.notes = ''
+
+  if (receiptFileInput.value) {
+    receiptFileInput.value.value = ''
+  }
+}
+
+async function handleReceiptPhotoChange(event: Event) {
+  const input = event.target
+
+  if (!(input instanceof HTMLInputElement)) {
+    return
+  }
+
+  const file = input.files?.[0]
+  if (!file) {
+    return
+  }
+
+  receiptFormError.value = ''
+  const supportedTypes = new Set(['image/jpeg', 'image/png', 'image/webp'])
+
+  if (!supportedTypes.has(file.type)) {
+    receiptFormError.value = 'Choose a JPEG, PNG, or WebP image.'
+    return
+  }
+
+  if (file.size > 20 * 1024 * 1024) {
+    receiptFormError.value = 'The image exceeds the 20 MB upload limit.'
+    return
+  }
+
+  clearReceiptPreviewUrl()
+  receiptPreviewUrl.value = URL.createObjectURL(file)
+  receiptFormOpen.value = true
+  receiptExtracting.value = true
+
+  try {
+    const formData = new FormData()
+    formData.append('image', file)
+    formData.append('preview', 'true')
+    const response = await $fetch<{ receipt: ReceiptExtraction }>('/api/receipts/ingest', {
+      method: 'POST',
+      body: formData
+    })
+    const receipt = response.receipt
+
+    receiptForm.merchantName = receipt.merchant_name
+    receiptForm.receiptNumber = receipt.receipt_number
+    receiptForm.transactionDate = receipt.transaction_date
+    receiptForm.transactionTime = receipt.transaction_time
+    receiptForm.totalAmount = String(receipt.total_amount)
+    receiptForm.taxOrService = String(receipt.tax_or_service ?? receipt.tax_amount ?? 0)
+    receiptForm.currencyCode = receipt.currency_code
+    receiptForm.category = receipt.category
+    receiptForm.notes = receipt.notes
+  } catch (error) {
+    receiptFormError.value = error instanceof Error
+      ? error.message
+      : 'Unable to extract this receipt. Please try again.'
+  } finally {
+    receiptExtracting.value = false
+  }
+}
+
 async function recordReceipt() {
   receiptFormError.value = ''
   receiptActionError.value = ''
@@ -791,18 +795,19 @@ async function recordReceipt() {
   let receiptInserted = false
 
   try {
+    const monthYear = receiptForm.transactionDate.slice(0, 7)
     const { error: insertError } = await supabase
       .from('receipts')
       .insert({
         workspace_id: workspaceId,
-        member_id: receiptForm.memberId || null,
+        member_id: null,
         merchant_name: receiptForm.merchantName.trim(),
         transaction_date: receiptForm.transactionDate,
         total_amount: Number(receiptForm.totalAmount),
-        tax_amount: Number(receiptForm.taxAmount || 0),
+        tax_amount: Number(receiptForm.taxOrService || 0),
         currency_code: receiptForm.currencyCode,
         category: receiptForm.category,
-        drive_file_url: receiptForm.driveFileUrl.trim() || null,
+        drive_file_url: null,
         status: 'pending'
       })
 
@@ -812,16 +817,17 @@ async function recordReceipt() {
 
     receiptInserted = true
     receiptForm.merchantName = ''
+    receiptForm.receiptNumber = ''
     receiptForm.transactionDate = todayDateInput()
+    receiptForm.transactionTime = ''
     receiptForm.totalAmount = ''
-    receiptForm.taxAmount = '0'
+    receiptForm.taxOrService = '0'
     receiptForm.category = 'Other'
-    receiptForm.memberId = ''
-    receiptForm.driveFileUrl = ''
     receiptForm.currencyCode = 'USD'
+    receiptForm.notes = ''
     receiptFormOpen.value = false
+    clearReceiptPreviewUrl()
 
-    const monthYear = todayDateInput().slice(0, 7)
     const { data: usageLog, error: usageLogError } = await supabase
       .from('usage_logs')
       .select('receipts_processed')
@@ -1176,7 +1182,9 @@ function formatCurrencyAmount(amount: number | string | null | undefined, curren
     return '—'
   }
 
-  const safeCurrencyCode = currencyCode && currencyCodes.includes(currencyCode) ? currencyCode : 'USD'
+  const safeCurrencyCode = currencyCode && /^[A-Z]{3}$/.test(currencyCode)
+    ? currencyCode
+    : 'USD'
 
   return new Intl.NumberFormat('en-US', {
     style: 'currency',
@@ -1234,25 +1242,7 @@ function billingPlanName(tier: string) {
   return isBillingPlanTier(tier) ? BILLING_PLANS[tier].name : 'Workspace'
 }
 
-async function refreshTelegramStatus() {
-  telegramStatusError.value = ''
-  telegramStatusLoading.value = true
-
-  try {
-    telegramStatus.value = await $fetch<{ connected: boolean, username: string | null }>('/api/telegram/status')
-  } catch (error) {
-    telegramStatusError.value = error instanceof Error
-      ? error.message
-      : 'Unable to check Telegram bot status. Please try again.'
-  } finally {
-    telegramStatusLoading.value = false
-  }
-}
-
-function openTelegramPanel() {
-  telegramPanelOpen.value = true
-  void refreshTelegramStatus()
-}
+onUnmounted(clearReceiptPreviewUrl)
 </script>
 
 <template>
@@ -1458,111 +1448,9 @@ function openTelegramPanel() {
                   <UIcon :name="memberFormOpen ? 'i-lucide-x' : 'i-lucide-plus'" />
                 </template>
               </UButton>
-              <UButton
-                color="neutral"
-                variant="outline"
-                class="telegram-trigger-button"
-                @click="openTelegramPanel"
-              >
-                Telegram receipt bot
-                <template #trailing>
-                  <UIcon name="i-lucide-send" />
-                </template>
-              </UButton>
             </div>
           </div>
         </section>
-
-        <div
-          v-if="telegramPanelOpen"
-          class="billing-modal-backdrop"
-          @click.self="telegramPanelOpen = false"
-        >
-          <section
-            class="billing-modal telegram-modal"
-            role="dialog"
-            aria-modal="true"
-            aria-labelledby="telegram-modal-title"
-          >
-            <header class="billing-modal-header">
-              <div>
-                <p class="eyebrow">
-                  NOTARIUSX / TELEGRAM
-                </p>
-                <h2 id="telegram-modal-title">
-                  Receipt bot<span class="heading-period">.</span>
-                </h2>
-              </div>
-              <UButton
-                color="neutral"
-                variant="outline"
-                class="billing-close-button"
-                aria-label="Close Telegram panel"
-                @click="telegramPanelOpen = false"
-              >
-                <UIcon name="i-lucide-x" />
-              </UButton>
-            </header>
-
-            <p class="telegram-instructions">
-              Open the bot and send a receipt photo or a message to get started.
-            </p>
-            <a
-              class="telegram-bot-link"
-              href="https://t.me/notariusx_receipt_bot"
-              target="_blank"
-              rel="noopener noreferrer"
-            >
-              Open @notariusx_receipt_bot
-              <UIcon name="i-lucide-arrow-up-right" />
-            </a>
-
-            <div class="telegram-status-row">
-              <div>
-                <span class="eyebrow">BOT STATUS</span>
-                <p
-                  v-if="telegramStatusLoading"
-                  class="telegram-status-value"
-                  role="status"
-                >
-                  Checking connection...
-                </p>
-                <p
-                  v-else-if="telegramStatus?.connected"
-                  class="telegram-status-value telegram-status-connected"
-                  role="status"
-                >
-                  Connected{{ telegramStatus.username ? ` as @${telegramStatus.username}` : '' }}
-                </p>
-                <p
-                  v-else
-                  class="telegram-status-value"
-                  role="status"
-                >
-                  {{ telegramStatusError ? 'Status unavailable' : 'Not connected' }}
-                </p>
-              </div>
-              <UButton
-                type="button"
-                color="neutral"
-                variant="outline"
-                class="telegram-refresh-button"
-                :loading="telegramStatusLoading"
-                :disabled="telegramStatusLoading"
-                @click="refreshTelegramStatus"
-              >
-                Refresh status
-              </UButton>
-            </div>
-            <p
-              v-if="telegramStatusError"
-              class="notice notice-error"
-              role="alert"
-            >
-              {{ telegramStatusError }}
-            </p>
-          </section>
-        </div>
 
         <div
           v-if="upgradeModalOpen"
@@ -1954,10 +1842,23 @@ function openTelegramPanel() {
                 color="neutral"
                 variant="outline"
                 class="receipt-toggle-button"
-                @click="receiptFormOpen = !receiptFormOpen; receiptFormError = ''"
+                :loading="receiptExtracting"
+                :disabled="receiptExtracting"
+                @click="openReceiptPhotoPicker"
               >
-                {{ receiptFormOpen ? 'Close' : '+ Manual entry' }}
+                Upload Photo
+                <template #trailing>
+                  <UIcon name="i-lucide-camera" />
+                </template>
               </UButton>
+              <input
+                ref="receiptFileInput"
+                type="file"
+                accept="image/jpeg,image/png,image/webp"
+                capture="environment"
+                class="receipt-file-input"
+                @change="handleReceiptPhotoChange"
+              >
             </div>
           </div>
 
@@ -1969,231 +1870,171 @@ function openTelegramPanel() {
             <div class="receipt-form-heading">
               <div>
                 <p class="eyebrow">
-                  MANUAL ENTRY
+                  PHOTO PREVIEW
                 </p>
                 <h3 id="receipt-form-title">
-                  Record a receipt
+                  Review extracted details
                 </h3>
               </div>
-              <span class="receipt-pending-default">STATUS / PENDING</span>
+              <UButton
+                type="button"
+                color="neutral"
+                variant="outline"
+                class="receipt-preview-close"
+                aria-label="Close receipt preview"
+                @click="resetReceiptPreview"
+              >
+                <UIcon name="i-lucide-x" />
+              </UButton>
             </div>
-            <UForm
-              :state="receiptForm"
-              class="receipt-form"
-              @submit="recordReceipt"
-            >
-              <UFormField
-                label="Merchant name"
-                name="merchantName"
-                required
-              >
-                <UInput
-                  v-model="receiptForm.merchantName"
-                  name="merchant_name"
-                  placeholder="e.g. Starbucks, Amazon, Indomaret"
-                  autocomplete="organization"
-                  required
-                />
-              </UFormField>
-              <UFormField
-                label="Transaction date"
-                name="transactionDate"
-                required
-              >
-                <UInput
-                  v-model="receiptForm.transactionDate"
-                  type="date"
-                  name="transaction_date"
-                  required
-                />
-              </UFormField>
-              <UFormField
-                label="Total amount"
-                name="totalAmount"
-                required
-                class="receipt-total-field"
-              >
-                <div
-                  class="currency-picker-wrap"
-                  @focusout="closeCurrencyMenuOnBlur"
+            <div class="receipt-preview-layout">
+              <div class="receipt-photo-preview">
+                <img
+                  v-if="receiptPreviewUrl"
+                  :src="receiptPreviewUrl"
+                  alt="Selected receipt"
                 >
-                  <div class="currency-amount-control">
-                    <button
-                      type="button"
-                      class="currency-picker-trigger"
-                      :aria-expanded="currencyMenuOpen"
-                      aria-haspopup="listbox"
-                      @click="toggleCurrencyMenu"
-                    >
-                      {{ receiptForm.currencyCode }}
-                      <UIcon name="i-lucide-chevron-down" />
-                    </button>
-                    <UInput
-                      v-model="receiptForm.totalAmount"
-                      type="number"
-                      name="total_amount"
-                      min="0"
-                      step="0.01"
-                      required
-                    />
-                  </div>
-                  <div
-                    v-if="currencyMenuOpen"
-                    class="currency-picker-menu"
-                  >
-                    <div class="currency-search-wrap">
-                      <UIcon name="i-lucide-search" />
-                      <input
-                        ref="currencySearchInput"
-                        v-model="currencySearchQuery"
-                        type="text"
-                        class="currency-search-input"
-                        placeholder="Search code or currency"
-                        role="combobox"
-                        aria-label="Search currencies"
-                        aria-controls="currency-options"
-                        aria-autocomplete="list"
-                        :aria-expanded="currencyMenuOpen"
-                        @input="activeCurrencyIndex = 0"
-                        @keydown="handleCurrencyKeydown"
-                      >
-                    </div>
-                    <ul
-                      id="currency-options"
-                      class="currency-options-list"
-                      role="listbox"
-                      aria-label="Available currencies"
-                    >
-                      <li
-                        v-for="(currency, index) in filteredCurrencyOptions"
-                        :key="currency.code"
-                        role="presentation"
-                      >
-                        <button
-                          type="button"
-                          class="currency-option"
-                          :class="{
-                            'currency-option-active': index === activeCurrencyIndex,
-                            'currency-option-selected': currency.code === receiptForm.currencyCode
-                          }"
-                          role="option"
-                          :aria-selected="currency.code === receiptForm.currencyCode"
-                          @mousedown.prevent
-                          @click="selectCurrency(currency.code)"
-                        >
-                          <span class="currency-option-code">{{ currency.code }}</span>
-                          <span class="currency-option-name">{{ currency.name }}</span>
-                        </button>
-                      </li>
-                      <li
-                        v-if="!filteredCurrencyOptions.length"
-                        class="currency-empty"
-                      >
-                        No matching currencies.
-                      </li>
-                    </ul>
-                  </div>
+                <div
+                  v-if="receiptExtracting"
+                  class="receipt-photo-loading"
+                  role="status"
+                >
+                  <UIcon
+                    name="i-lucide-loader-circle"
+                    class="receipt-loading-icon"
+                  />
+                  Extracting receipt details...
                 </div>
-              </UFormField>
-              <UFormField
-                :label="`Tax amount (${receiptForm.currencyCode})`"
-                name="taxAmount"
+              </div>
+              <UForm
+                :state="receiptForm"
+                class="receipt-form"
+                @submit="recordReceipt"
               >
-                <div class="currency-tax-control">
-                  <span class="currency-tax-code">{{ receiptForm.currencyCode }}</span>
+                <UFormField
+                  label="Merchant name"
+                  name="merchantName"
+                  required
+                >
                   <UInput
-                    v-model="receiptForm.taxAmount"
+                    v-model="receiptForm.merchantName"
+                    name="merchant_name"
+                    required
+                  />
+                </UFormField>
+                <UFormField
+                  label="Receipt number"
+                  name="receiptNumber"
+                >
+                  <UInput
+                    v-model="receiptForm.receiptNumber"
+                    name="receipt_number"
+                  />
+                </UFormField>
+                <UFormField
+                  label="Transaction date"
+                  name="transactionDate"
+                  required
+                >
+                  <UInput
+                    v-model="receiptForm.transactionDate"
+                    type="date"
+                    name="transaction_date"
+                    required
+                  />
+                </UFormField>
+                <UFormField
+                  label="Transaction time"
+                  name="transactionTime"
+                >
+                  <UInput
+                    v-model="receiptForm.transactionTime"
+                    type="time"
+                    name="transaction_time"
+                  />
+                </UFormField>
+                <UFormField
+                  label="Currency"
+                  name="currencyCode"
+                  required
+                >
+                  <UInput
+                    v-model="receiptForm.currencyCode"
+                    name="currency_code"
+                    maxlength="3"
+                    required
+                  />
+                </UFormField>
+                <UFormField
+                  label="Total amount"
+                  name="totalAmount"
+                  required
+                >
+                  <UInput
+                    v-model="receiptForm.totalAmount"
                     type="number"
-                    name="tax_amount"
+                    name="total_amount"
+                    min="0"
+                    step="0.01"
+                    required
+                  />
+                </UFormField>
+                <UFormField
+                  label="Tax or service"
+                  name="taxOrService"
+                >
+                  <UInput
+                    v-model="receiptForm.taxOrService"
+                    type="number"
+                    name="tax_or_service"
                     min="0"
                     step="0.01"
                   />
-                </div>
-              </UFormField>
-              <UFormField
-                label="Submitted by"
-                name="memberId"
-              >
-                <div class="receipt-native-select-wrap">
-                  <select
-                    v-model="receiptForm.memberId"
-                    name="member_id"
-                    class="receipt-form-select"
-                  >
-                    <option value="">
-                      Owner
-                    </option>
-                    <option
-                      v-for="member in teamMembers.filter(item => item.is_active)"
-                      :key="member.id"
-                      :value="member.id"
-                    >
-                      {{ member.name }}
-                    </option>
-                  </select>
-                  <UIcon
-                    name="i-lucide-chevron-down"
-                    class="receipt-select-chevron"
-                  />
-                </div>
-              </UFormField>
-              <UFormField
-                label="Category"
-                name="category"
-              >
-                <div class="receipt-native-select-wrap">
-                  <select
+                </UFormField>
+                <UFormField
+                  label="Category"
+                  name="category"
+                  required
+                >
+                  <UInput
                     v-model="receiptForm.category"
                     name="category"
-                    class="receipt-form-select"
-                  >
-                    <option
-                      v-for="category in receiptCategories"
-                      :key="category"
-                      :value="category"
-                    >
-                      {{ category }}
-                    </option>
-                  </select>
-                  <UIcon
-                    name="i-lucide-chevron-down"
-                    class="receipt-select-chevron"
+                    required
                   />
+                </UFormField>
+                <UFormField
+                  label="Notes"
+                  name="notes"
+                  class="receipt-notes-field"
+                >
+                  <UTextarea
+                    v-model="receiptForm.notes"
+                    name="notes"
+                    :rows="3"
+                  />
+                </UFormField>
+                <div class="receipt-form-submit">
+                  <p
+                    v-if="receiptFormError"
+                    class="notice notice-error"
+                    role="alert"
+                  >
+                    {{ receiptFormError }}
+                  </p>
+                  <UButton
+                    type="submit"
+                    color="neutral"
+                    :loading="submittingReceipt"
+                    :disabled="submittingReceipt || receiptExtracting"
+                  >
+                    Confirm and save
+                    <template #trailing>
+                      <UIcon name="i-lucide-arrow-up-right" />
+                    </template>
+                  </UButton>
                 </div>
-              </UFormField>
-              <UFormField
-                label="Drive file URL (optional)"
-                name="driveFileUrl"
-                class="receipt-url-field"
-              >
-                <UInput
-                  v-model="receiptForm.driveFileUrl"
-                  type="url"
-                  name="drive_file_url"
-                  placeholder="https://drive.google.com/... (optional)"
-                />
-              </UFormField>
-              <div class="receipt-form-submit">
-                <p
-                  v-if="receiptFormError"
-                  class="notice notice-error"
-                  role="alert"
-                >
-                  {{ receiptFormError }}
-                </p>
-                <UButton
-                  type="submit"
-                  color="neutral"
-                  :loading="submittingReceipt"
-                  :disabled="submittingReceipt"
-                >
-                  Save receipt
-                  <template #trailing>
-                    <UIcon name="i-lucide-arrow-up-right" />
-                  </template>
-                </UButton>
-              </div>
-            </UForm>
+              </UForm>
+            </div>
           </section>
 
           <p
@@ -2887,75 +2728,6 @@ function openTelegramPanel() {
   letter-spacing: 0;
 }
 
-.telegram-trigger-button {
-  min-height: 36px;
-  justify-content: space-between;
-  border-radius: 0;
-  border-color: rgba(255, 255, 255, 0.22);
-  color: #f3f5f9;
-  font-size: 10px;
-  letter-spacing: 0;
-}
-
-.telegram-modal {
-  width: min(520px, 100%);
-}
-
-.telegram-instructions {
-  margin: 0 0 16px;
-  color: #aab1bf;
-  font-size: 12px;
-  line-height: 1.6;
-}
-
-.telegram-bot-link {
-  display: inline-flex;
-  align-items: center;
-  gap: 8px;
-  color: #a9c2ff;
-  font-size: 12px;
-  font-weight: 650;
-  text-decoration: none;
-}
-
-.telegram-bot-link:hover {
-  color: #d6e2ff;
-}
-
-.telegram-status-row {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 18px;
-  margin-top: 28px;
-  padding-top: 20px;
-  border-top: 1px solid rgba(255, 255, 255, 0.12);
-}
-
-.telegram-status-value {
-  margin: 8px 0 0;
-  color: #d6dae3;
-  font-size: 12px;
-}
-
-.telegram-status-connected {
-  color: #9bd6b4;
-}
-
-.telegram-refresh-button {
-  min-height: 34px;
-  flex: 0 0 auto;
-  border-radius: 0;
-  border-color: rgba(255, 255, 255, 0.16);
-  color: #d6dae3;
-  font-size: 10px;
-  letter-spacing: 0;
-}
-
-.telegram-status-row + .notice {
-  margin-top: 14px;
-}
-
 .member-form-panel {
   margin-top: 26px;
   padding: clamp(22px, 4vw, 36px);
@@ -3346,11 +3118,78 @@ function openTelegramPanel() {
   letter-spacing: 0.12em;
 }
 
+.receipt-file-input {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip: rect(0 0 0 0);
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+
+.receipt-preview-close {
+  min-height: 34px;
+  border-radius: 0;
+  border-color: rgba(255, 255, 255, 0.16);
+}
+
+.receipt-preview-layout {
+  display: grid;
+  grid-template-columns: minmax(240px, 0.85fr) minmax(0, 1.4fr);
+  align-items: start;
+  gap: clamp(20px, 3vw, 36px);
+}
+
+.receipt-photo-preview {
+  position: sticky;
+  top: 20px;
+  display: grid;
+  min-height: 360px;
+  place-items: center;
+  overflow: hidden;
+  border: 1px solid rgba(255, 255, 255, 0.12);
+  background: #080a0f;
+}
+
+.receipt-photo-preview img {
+  width: 100%;
+  max-height: 620px;
+  object-fit: contain;
+}
+
+.receipt-photo-loading {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 10px;
+  background: rgba(8, 10, 15, 0.82);
+  color: #d6dae3;
+  font-size: 11px;
+  letter-spacing: 0;
+}
+
+.receipt-loading-icon {
+  animation: receipt-loading-spin 1s linear infinite;
+}
+
+@keyframes receipt-loading-spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+
 .receipt-form {
   display: grid;
   grid-template-columns: repeat(4, minmax(0, 1fr));
   align-items: end;
   gap: 16px;
+}
+
+.receipt-notes-field {
+  grid-column: span 2;
 }
 
 .receipt-form :deep(label) {
@@ -3824,6 +3663,15 @@ function openTelegramPanel() {
     grid-template-columns: 1fr 1fr;
   }
 
+  .receipt-preview-layout {
+    grid-template-columns: 1fr;
+  }
+
+  .receipt-photo-preview {
+    position: static;
+    min-height: 280px;
+  }
+
   .receipt-row {
     grid-template-columns: 24px minmax(0, 1fr);
     gap: 10px;
@@ -3876,20 +3724,14 @@ function openTelegramPanel() {
     justify-content: center;
   }
 
-  .telegram-status-row {
-    align-items: flex-start;
-    flex-direction: column;
-  }
-
-  .telegram-refresh-button {
-    width: 100%;
-    justify-content: center;
-  }
-
   .setup-form,
   .member-form,
   .receipt-form {
     grid-template-columns: 1fr;
+  }
+
+  .receipt-notes-field {
+    grid-column: 1;
   }
 
   .setup-form > :deep(button),

@@ -2,8 +2,9 @@ import { serverSupabaseUser } from '#supabase/server'
 import { readMultipartFormData } from 'h3'
 import {
   arrayBufferToBase64,
+  extractReceiptImage,
   ingestReceiptImage
-} from '../../utils/telegram-receipt-processor'
+} from '../../utils/receipt-processor'
 
 const MAX_IMAGE_BYTES = 20 * 1024 * 1024
 const SUPPORTED_IMAGE_TYPES = new Set([
@@ -100,9 +101,20 @@ export default defineEventHandler(async (event) => {
   const caption = captionPart
     ? new TextDecoder().decode(captionPart.data).trim() || null
     : null
+  const previewPart = parts?.find(part => part.name === 'preview')
+  const preview = previewPart
+    ? new TextDecoder().decode(previewPart.data).trim() === 'true'
+    : false
+  const imageDataUrl = createImageDataUrl(imagePart.data, mimeType)
+
+  if (preview) {
+    const details = await extractReceiptImage(event, imageDataUrl)
+    return { receipt: details }
+  }
+
   const details = await ingestReceiptImage(
     event,
-    createImageDataUrl(imagePart.data, mimeType),
+    imageDataUrl,
     caption
   )
 

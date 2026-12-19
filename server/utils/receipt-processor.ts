@@ -3,22 +3,17 @@ import type { ReceiptProcessingDatabase } from './receipt-processing-database'
 
 type Event = Parameters<typeof serverSupabaseServiceRole>[0]
 
-type QueueRow = ReceiptProcessingDatabase['public']['Tables']['telegram_receipt_queue']['Row']
-
 type ReceiptDetails = {
   merchant_name: string
+  receipt_number: string
   transaction_date: string
+  transaction_time: string
   total_amount: number
   tax_amount: number
   currency_code: string
+  tax_or_service: number
   category: string
-}
-
-type TelegramFileResponse = {
-  ok: boolean
-  result?: {
-    file_path?: string
-  }
+  notes: string
 }
 
 type OpenAiResponse = {
@@ -49,30 +44,6 @@ type CaptionHints = {
 
 function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === 'object' && value !== null && !Array.isArray(value)
-}
-
-function getErrorDetails(error: unknown) {
-  const details: Record<string, string> = {}
-
-  if (error instanceof Error) {
-    details.name = error.name
-    details.message = error.message
-    if (error.stack) {
-      details.stack = error.stack
-    }
-  }
-
-  if (isRecord(error)) {
-    for (const field of ['code', 'message', 'details', 'hint']) {
-      if (typeof error[field] === 'string') {
-        details[field] = error[field]
-      }
-    }
-  }
-
-  return Object.keys(details).length > 0
-    ? details
-    : { message: String(error) }
 }
 
 function getOpenAiErrorDetails(error: unknown) {
@@ -182,11 +153,15 @@ function parseReceiptDetails(value: unknown): ReceiptDetails {
   }
 
   const merchantName = value.merchant_name
+  const receiptNumber = value.receipt_number
   const transactionDate = value.transaction_date
+  const transactionTime = value.transaction_time
   const totalAmount = value.total_amount
   const taxAmount = value.tax_amount
   const currencyCode = value.currency_code
+  const taxOrService = value.tax_or_service
   const category = value.category
+  const notes = value.notes
   const dateParts = typeof transactionDate === 'string'
     ? transactionDate.match(/^(\d{4})-(\d{2})-(\d{2})$/)
     : null
@@ -205,8 +180,11 @@ function parseReceiptDetails(value: unknown): ReceiptDetails {
   if (
     typeof merchantName !== 'string'
     || merchantName.trim().length === 0
+    || typeof receiptNumber !== 'string'
     || typeof transactionDate !== 'string'
     || !validDate
+    || typeof transactionTime !== 'string'
+    || !/^([01]\d|2[0-3]):[0-5]\d$/.test(transactionTime)
     || typeof totalAmount !== 'number'
     || !Number.isFinite(totalAmount)
     || totalAmount < 0
@@ -216,55 +194,27 @@ function parseReceiptDetails(value: unknown): ReceiptDetails {
     )
     || typeof currencyCode !== 'string'
     || !/^[A-Z]{3}$/.test(currencyCode)
+    || typeof taxOrService !== 'number'
+    || !Number.isFinite(taxOrService)
+    || taxOrService < 0
     || typeof category !== 'string'
     || category.trim().length === 0
+    || typeof notes !== 'string'
   ) {
     throw new Error('OpenAI returned receipt fields in an invalid format.')
   }
 
   return {
     merchant_name: merchantName.trim(),
+    receipt_number: receiptNumber.trim(),
     transaction_date: transactionDate,
+    transaction_time: transactionTime,
     total_amount: totalAmount,
     tax_amount: taxAmount ?? 0,
     currency_code: currencyCode,
-    category: category.trim()
-  }
-}
-
-async function downloadTelegramPhoto(
-  botToken: string,
-  fileId: string
-) {
-  const fileResponse = await $fetch<TelegramFileResponse>(
-    `https://api.telegram.org/bot${botToken}/getFile`,
-    {
-      query: { file_id: fileId }
-    }
-  )
-
-  if (!fileResponse.ok || !fileResponse.result?.file_path) {
-    throw new Error('Telegram did not return a downloadable file path.')
-  }
-
-  const response = await fetch(
-    `https://api.telegram.org/file/bot${botToken}/${fileResponse.result.file_path}`
-  )
-
-  if (!response.ok) {
-    throw new Error(`Telegram photo download failed with status ${response.status}.`)
-  }
-
-  const contentType = response.headers.get('content-type') ?? 'image/jpeg'
-  const imageBytes = await response.arrayBuffer()
-
-  if (imageBytes.byteLength === 0) {
-    throw new Error('Telegram returned an empty photo.')
-  }
-
-  return {
-    dataUrl: `data:${contentType};base64,${arrayBufferToBase64(imageBytes)}`,
-    contentType
+    tax_or_service: taxOrService,
+    category: category.trim(),
+    notes: notes.trim()
   }
 }
 
@@ -310,9 +260,14 @@ export async function parseReceiptWithOpenAi(
         type: 'object',
         properties: {
           merchant_name: { type: 'string' },
+          receipt_number: { type: 'string' },
           transaction_date: {
             type: 'string',
             pattern: '^\\d{4}-\\d{2}-\\d{2}$'
+          },
+          transaction_time: {
+            type: 'string',
+            pattern: '^([01][0-9]|2[0-3]):[0-5][0-9]$'
           },
           total_amount: { type: 'number' },
           tax_amount: { type: ['number', 'null'] },
@@ -320,15 +275,21 @@ export async function parseReceiptWithOpenAi(
             type: 'string',
             pattern: '^[A-Z]{3}$'
           },
-          category: { type: 'string' }
+          tax_or_service: { type: 'number' },
+          category: { type: 'string' },
+          notes: { type: 'string' }
         },
         required: [
           'merchant_name',
+          'receipt_number',
           'transaction_date',
+          'transaction_time',
           'total_amount',
           'tax_amount',
           'currency_code',
-          'category'
+          'tax_or_service',
+          'category',
+          'notes'
         ],
         additionalProperties: false
       }
@@ -505,25 +466,9 @@ async function updateUsageLog(
   }
 }
 
-async function processQueueRow(
+export async function extractReceiptImage(
   event: Event,
-  row: QueueRow
-) {
-  const config = useRuntimeConfig(event)
-  const botToken = config.telegramBotToken
-
-  if (!botToken) {
-    throw new Error('Telegram bot token is not configured.')
-  }
-
-  const { dataUrl } = await downloadTelegramPhoto(botToken, row.file_id)
-  await ingestReceiptImage(event, dataUrl, row.caption)
-}
-
-export async function ingestReceiptImage(
-  event: Event,
-  imageDataUrl: string,
-  caption: string | null
+  imageDataUrl: string
 ) {
   const config = useRuntimeConfig(event)
   const apiKey = config.openaiApiKey
@@ -532,11 +477,19 @@ export async function ingestReceiptImage(
     throw new Error('OpenAI API key is not configured.')
   }
 
-  const details = await parseReceiptWithOpenAi(
+  return await parseReceiptWithOpenAi(
     apiKey,
     config.openaiModel || 'gpt-4o-mini',
     imageDataUrl
   )
+}
+
+export async function ingestReceiptImage(
+  event: Event,
+  imageDataUrl: string,
+  caption: string | null
+) {
+  const details = await extractReceiptImage(event, imageDataUrl)
   const supabase = serverSupabaseServiceRole<ReceiptProcessingDatabase>(event)
   const target = await resolveTarget(supabase, caption)
 
@@ -566,85 +519,4 @@ export async function ingestReceiptImage(
   )
 
   return details
-}
-
-async function markQueueRow(
-  event: Event,
-  rowId: string,
-  status: 'processed' | 'failed'
-) {
-  const supabase = serverSupabaseServiceRole<ReceiptProcessingDatabase>(event)
-  const { error } = await supabase
-    .from('telegram_receipt_queue')
-    .update({
-      status,
-      updated_at: new Date().toISOString()
-    })
-    .eq('id', rowId)
-
-  if (error) {
-    throw error
-  }
-}
-
-export async function processQueuedTelegramReceipts(
-  event: Event,
-  limit = 10
-) {
-  const supabase = serverSupabaseServiceRole<ReceiptProcessingDatabase>(event)
-  const { data: queuedRows, error: queueError } = await supabase
-    .from('telegram_receipt_queue')
-    .select('id, update_id, chat_id, file_id, file_unique_id, caption, photo_width, photo_height, status, created_at, updated_at')
-    .eq('status', 'queued')
-    .order('created_at', { ascending: true })
-    .limit(limit)
-
-  if (queueError) {
-    throw queueError
-  }
-
-  let processed = 0
-  let failed = 0
-
-  for (const row of queuedRows ?? []) {
-    const claimedAt = new Date().toISOString()
-    const { data: claimedRow, error: claimError } = await supabase
-      .from('telegram_receipt_queue')
-      .update({
-        status: 'processing',
-        updated_at: claimedAt
-      })
-      .eq('id', row.id)
-      .eq('status', 'queued')
-      .select('id')
-      .maybeSingle()
-
-    if (claimError) {
-      console.error(`[Telegram receipt processor] Could not claim queue row ${row.id}: ${JSON.stringify(getErrorDetails(claimError))}`)
-      continue
-    }
-    if (!claimedRow) {
-      continue
-    }
-
-    try {
-      await processQueueRow(event, row)
-      await markQueueRow(event, row.id, 'processed')
-      processed += 1
-    } catch (error) {
-      failed += 1
-      console.error(`[Telegram receipt processor] Queue row ${row.id} failed: ${JSON.stringify(getErrorDetails(error))}`)
-
-      try {
-        await markQueueRow(event, row.id, 'failed')
-      } catch (statusError) {
-        console.error(`[Telegram receipt processor] Could not mark queue row ${row.id} failed: ${JSON.stringify(getErrorDetails(statusError))}`)
-      }
-    }
-  }
-
-  return {
-    processed,
-    failed
-  }
 }
