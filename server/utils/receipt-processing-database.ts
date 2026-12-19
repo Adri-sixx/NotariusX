@@ -43,11 +43,13 @@ export type ReceiptProcessingDatabase = {
           workspace_id: string
           member_id: string | null
           merchant_name: string
+          receipt_number?: string | null
           transaction_date: string
           total_amount: number
           tax_amount: number
           currency_code: string
           category: string
+          notes?: string | null
           drive_file_url: string | null
           status: string
           created_at: string
@@ -57,11 +59,13 @@ export type ReceiptProcessingDatabase = {
           workspace_id: string
           member_id?: string | null
           merchant_name: string
+          receipt_number?: string | null
           transaction_date: string
           total_amount: number
           tax_amount: number
           currency_code: string
           category: string
+          notes?: string | null
           drive_file_url?: string | null
           status?: string
           created_at?: string
@@ -71,11 +75,13 @@ export type ReceiptProcessingDatabase = {
           workspace_id?: string
           member_id?: string | null
           merchant_name?: string
+          receipt_number?: string | null
           transaction_date?: string
           total_amount?: number
           tax_amount?: number
           currency_code?: string
           category?: string
+          notes?: string | null
           drive_file_url?: string | null
           status?: string
           created_at?: string

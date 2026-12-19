@@ -499,11 +499,13 @@ export async function ingestReceiptImage(
       workspace_id: target.workspaceId,
       member_id: target.memberId,
       merchant_name: details.merchant_name,
+      receipt_number: details.receipt_number || null,
       transaction_date: details.transaction_date,
       total_amount: details.total_amount,
       tax_amount: details.tax_amount,
       currency_code: details.currency_code,
       category: details.category,
+      notes: details.notes || null,
       drive_file_url: null,
       status: 'pending'
     })

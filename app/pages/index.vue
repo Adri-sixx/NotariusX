@@ -802,11 +802,13 @@ async function recordReceipt() {
         workspace_id: workspaceId,
         member_id: null,
         merchant_name: receiptForm.merchantName.trim(),
+        receipt_number: receiptForm.receiptNumber.trim() || null,
         transaction_date: receiptForm.transactionDate,
         total_amount: Number(receiptForm.totalAmount),
         tax_amount: Number(receiptForm.taxOrService || 0),
         currency_code: receiptForm.currencyCode,
         category: receiptForm.category,
+        notes: receiptForm.notes.trim() || null,
         drive_file_url: null,
         status: 'pending'
       })
@@ -1259,6 +1261,12 @@ onUnmounted(clearReceiptPreviewUrl)
 
       <div class="topbar-right">
         <span class="user-email">{{ user?.email }}</span>
+        <NuxtLink
+          to="/history"
+          class="history-link"
+        >
+          History
+        </NuxtLink>
         <UButton
           color="neutral"
           variant="outline"
@@ -2201,6 +2209,18 @@ onUnmounted(clearReceiptPreviewUrl)
   display: flex;
   align-items: center;
   gap: 22px;
+}
+
+.history-link {
+  color: #aab1bf;
+  font-size: 10px;
+  font-weight: 650;
+  letter-spacing: 0;
+  text-decoration: none;
+}
+
+.history-link:hover {
+  color: #f5f7fb;
 }
 
 .user-email {
