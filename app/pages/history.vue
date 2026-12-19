@@ -472,7 +472,6 @@ onMounted(loadHistory)
                 Rejected
               </option>
             </select>
-            <UIcon name="i-lucide-chevron-down" />
           </span>
         </label>
       </section>
@@ -890,22 +889,25 @@ onMounted(loadHistory)
   display: block;
 }
 
+.status-select::after {
+  position: absolute;
+  top: 50%;
+  left: calc(50% + 40px);
+  width: 6px;
+  height: 6px;
+  border-right: 1px solid #d6dae3;
+  border-bottom: 1px solid #d6dae3;
+  content: "";
+  transform: translateY(-65%) rotate(45deg);
+  pointer-events: none;
+}
+
 .status-select select {
   width: 100%;
   appearance: none;
-  padding: 0 34px;
+  padding: 0 38px;
   text-align: center;
   text-align-last: center;
-}
-
-.status-select :deep(svg) {
-  position: absolute;
-  top: 50%;
-  left: calc(50% + 34px);
-  width: 12px;
-  height: 12px;
-  transform: translateY(-50%);
-  pointer-events: none;
 }
 
 .notice {
