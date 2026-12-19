@@ -45,6 +45,7 @@ export type ReceiptProcessingDatabase = {
           merchant_name: string
           receipt_number?: string | null
           transaction_date: string
+          transaction_time?: string | null
           total_amount: number
           tax_amount: number
           currency_code: string
@@ -61,6 +62,7 @@ export type ReceiptProcessingDatabase = {
           merchant_name: string
           receipt_number?: string | null
           transaction_date: string
+          transaction_time?: string | null
           total_amount: number
           tax_amount: number
           currency_code: string
@@ -77,6 +79,7 @@ export type ReceiptProcessingDatabase = {
           merchant_name?: string
           receipt_number?: string | null
           transaction_date?: string
+          transaction_time?: string | null
           total_amount?: number
           tax_amount?: number
           currency_code?: string

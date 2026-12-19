@@ -191,6 +191,7 @@ const midtransCheckoutEnabled = ref(false)
 const checkingMidtransConfig = ref(false)
 const receiptFileInput = ref<HTMLInputElement | null>(null)
 const receiptPreviewUrl = ref('')
+const receiptPhotoFile = ref<File | null>(null)
 
 const availableBillingPlans = [
   { tier: 'starter', ...BILLING_PLANS.starter },
@@ -717,6 +718,7 @@ function resetReceiptPreview() {
   receiptForm.category = 'Other'
   receiptForm.currencyCode = 'USD'
   receiptForm.notes = ''
+  receiptPhotoFile.value = null
 
   if (receiptFileInput.value) {
     receiptFileInput.value.value = ''
@@ -750,6 +752,7 @@ async function handleReceiptPhotoChange(event: Event) {
 
   clearReceiptPreviewUrl()
   receiptPreviewUrl.value = URL.createObjectURL(file)
+  receiptPhotoFile.value = file
   receiptFormOpen.value = true
   receiptExtracting.value = true
 
@@ -796,6 +799,28 @@ async function recordReceipt() {
 
   try {
     const monthYear = receiptForm.transactionDate.slice(0, 7)
+    const userId = user.value?.id
+    let receiptPhotoPath: string | null = null
+
+    if (receiptPhotoFile.value && userId) {
+      const extension = receiptPhotoFile.value.type === 'image/png'
+        ? 'png'
+        : receiptPhotoFile.value.type === 'image/webp'
+          ? 'webp'
+          : 'jpg'
+      receiptPhotoPath = `${userId}/${crypto.randomUUID()}.${extension}`
+      const { error: uploadError } = await supabase.storage
+        .from('receipts')
+        .upload(receiptPhotoPath, receiptPhotoFile.value, {
+          cacheControl: '3600',
+          upsert: false
+        })
+
+      if (uploadError) {
+        throw uploadError
+      }
+    }
+
     const { error: insertError } = await supabase
       .from('receipts')
       .insert({
@@ -804,16 +829,20 @@ async function recordReceipt() {
         merchant_name: receiptForm.merchantName.trim(),
         receipt_number: receiptForm.receiptNumber.trim() || null,
         transaction_date: receiptForm.transactionDate,
+        transaction_time: receiptForm.transactionTime || null,
         total_amount: Number(receiptForm.totalAmount),
         tax_amount: Number(receiptForm.taxOrService || 0),
         currency_code: receiptForm.currencyCode,
         category: receiptForm.category,
         notes: receiptForm.notes.trim() || null,
-        drive_file_url: null,
+        drive_file_url: receiptPhotoPath,
         status: 'pending'
       })
 
     if (insertError) {
+      if (receiptPhotoPath) {
+        await supabase.storage.from('receipts').remove([receiptPhotoPath])
+      }
       throw insertError
     }
 
@@ -827,6 +856,7 @@ async function recordReceipt() {
     receiptForm.category = 'Other'
     receiptForm.currencyCode = 'USD'
     receiptForm.notes = ''
+    receiptPhotoFile.value = null
     receiptFormOpen.value = false
     clearReceiptPreviewUrl()
 

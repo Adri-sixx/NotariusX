@@ -46,6 +46,7 @@ type ReceiptPatchResponse = {
 }
 
 const supabase = useSupabaseClient<HistoryDatabase>()
+const user = useSupabaseUser()
 const workspace = ref<{ id: string, business_name: string } | null>(null)
 const receipts = ref<ReceiptRow[]>([])
 const loading = ref(true)
@@ -56,6 +57,9 @@ const selectedReceipt = ref<ReceiptRow | null>(null)
 const modalMode = ref<'preview' | 'edit'>('preview')
 const saving = ref(false)
 const modalError = ref('')
+const signingOut = ref(false)
+const photoUrls = ref<Record<string, string>>({})
+const photoLoadError = ref('')
 
 const editForm = reactive({
   merchantName: '',
@@ -65,6 +69,14 @@ const editForm = reactive({
   currencyCode: 'USD',
   category: 'Other',
   notes: ''
+})
+
+const selectedPhotoUrl = computed(() => {
+  if (!selectedReceipt.value) {
+    return ''
+  }
+
+  return photoUrls.value[selectedReceipt.value.id] ?? ''
 })
 
 useHead({
@@ -211,12 +223,67 @@ async function loadHistory() {
     }
 
     receipts.value = receiptData ?? []
+    photoUrls.value = {}
+    photoLoadError.value = ''
+
+    const photoEntries = await Promise.all(receipts.value.map(async (receipt) => {
+      const path = receipt.drive_file_url
+
+      if (!path) {
+        return null
+      }
+
+      if (/^https?:\/\//i.test(path)) {
+        return [receipt.id, path] as const
+      }
+
+      const { data, error } = await supabase.storage
+        .from('receipts')
+        .createSignedUrl(path, 3600)
+
+      if (error) {
+        return { error: error.message }
+      }
+
+      return data?.signedUrl
+        ? [receipt.id, data.signedUrl] as const
+        : null
+    }))
+    const signedEntries = photoEntries.filter(
+      (entry): entry is readonly [string, string] => Array.isArray(entry)
+    )
+
+    photoUrls.value = Object.fromEntries(signedEntries)
+
+    if (photoEntries.some(entry => entry && !Array.isArray(entry))) {
+      photoLoadError.value = 'Some receipt photos could not be loaded.'
+    }
   } catch (error) {
     pageError.value = error instanceof Error
       ? error.message
       : 'Unable to load receipt history.'
   } finally {
     loading.value = false
+  }
+}
+
+async function signOut() {
+  signingOut.value = true
+
+  try {
+    const { error } = await supabase.auth.signOut()
+
+    if (error) {
+      throw error
+    }
+
+    await navigateTo('/login')
+  } catch (error) {
+    pageError.value = error instanceof Error
+      ? error.message
+      : 'Unable to sign out. Please try again.'
+  } finally {
+    signingOut.value = false
   }
 }
 
@@ -312,13 +379,34 @@ onMounted(loadHistory)
         <span class="brand-mark">N</span>
         <span>Notarius<span class="brand-accent">X</span></span>
       </NuxtLink>
-      <NuxtLink
-        to="/"
-        class="back-link"
-      >
-        <UIcon name="i-lucide-arrow-left" />
-        Dashboard
-      </NuxtLink>
+      <div class="topbar-right">
+        <span class="user-email">{{ user?.email }}</span>
+        <NuxtLink
+          to="/"
+          class="history-link"
+        >
+          Dashboard
+        </NuxtLink>
+        <NuxtLink
+          to="/history"
+          class="history-link history-link-active"
+        >
+          History
+        </NuxtLink>
+        <UButton
+          color="neutral"
+          variant="outline"
+          class="logout-button"
+          :loading="signingOut"
+          :disabled="signingOut"
+          @click="signOut"
+        >
+          Sign out
+          <template #trailing>
+            <UIcon name="i-lucide-log-out" />
+          </template>
+        </UButton>
+      </div>
     </header>
 
     <div class="history-content">
@@ -371,6 +459,13 @@ onMounted(loadHistory)
         role="alert"
       >
         {{ pageError }}
+      </p>
+      <p
+        v-if="photoLoadError"
+        class="notice notice-error"
+        role="alert"
+      >
+        {{ photoLoadError }}
       </p>
 
       <section
@@ -483,8 +578,8 @@ onMounted(loadHistory)
         <div class="modal-layout">
           <div class="photo-pane">
             <img
-              v-if="selectedReceipt.drive_file_url"
-              :src="selectedReceipt.drive_file_url"
+              v-if="selectedPhotoUrl"
+              :src="selectedPhotoUrl"
               alt="Receipt photo"
             >
             <div
@@ -632,7 +727,7 @@ onMounted(loadHistory)
 }
 
 .brand,
-.back-link {
+.history-link {
   display: inline-flex;
   align-items: center;
   gap: 10px;
@@ -658,9 +753,34 @@ onMounted(loadHistory)
   color: #9aa3b5;
 }
 
-.back-link {
+.topbar-right {
+  display: flex;
+  align-items: center;
+  gap: 18px;
+}
+
+.user-email {
+  color: #9299a8;
+  font-size: 10px;
+}
+
+.history-link {
   color: #aab1bf;
   font-size: 11px;
+  letter-spacing: 0;
+}
+
+.history-link-active,
+.history-link:hover {
+  color: #f5f7fb;
+}
+
+.logout-button {
+  min-height: 36px;
+  border-radius: 0;
+  border-color: rgba(255, 255, 255, 0.16);
+  color: #d6dae3;
+  font-size: 10px;
   letter-spacing: 0;
 }
 
@@ -845,6 +965,18 @@ onMounted(loadHistory)
   cursor: pointer;
 }
 
+.button {
+  border-color: rgba(255, 255, 255, 0.22);
+  background: transparent;
+  color: #d6dae3;
+}
+
+.button:hover:not(:disabled),
+.button-outline:hover:not(:disabled) {
+  background: rgba(255, 255, 255, 0.08);
+  color: #f5f7fb;
+}
+
 .button-outline,
 .close-button {
   background: transparent;
@@ -1027,6 +1159,14 @@ onMounted(loadHistory)
   .history-content {
     width: calc(100% - 36px);
     padding-top: 38px;
+  }
+
+  .topbar-right {
+    gap: 10px;
+  }
+
+  .user-email {
+    display: none;
   }
 
   .filters,
