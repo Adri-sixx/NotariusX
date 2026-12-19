@@ -457,20 +457,23 @@ onMounted(loadHistory)
         </label>
         <label>
           <span>Status</span>
-          <select v-model="statusFilter">
-            <option value="all">
-              All statuses
-            </option>
-            <option value="pending">
-              Pending
-            </option>
-            <option value="approved">
-              Approved
-            </option>
-            <option value="rejected">
-              Rejected
-            </option>
-          </select>
+          <span class="status-select">
+            <select v-model="statusFilter">
+              <option value="all">
+                All statuses
+              </option>
+              <option value="pending">
+                Pending
+              </option>
+              <option value="approved">
+                Approved
+              </option>
+              <option value="rejected">
+                Rejected
+              </option>
+            </select>
+            <UIcon name="i-lucide-chevron-down" />
+          </span>
         </label>
       </section>
 
@@ -880,6 +883,29 @@ onMounted(loadHistory)
   font: inherit;
   font-size: 11px;
   letter-spacing: 0;
+}
+
+.status-select {
+  position: relative;
+  display: block;
+}
+
+.status-select select {
+  width: 100%;
+  appearance: none;
+  padding: 0 34px;
+  text-align: center;
+  text-align-last: center;
+}
+
+.status-select :deep(svg) {
+  position: absolute;
+  top: 50%;
+  left: calc(50% + 34px);
+  width: 12px;
+  height: 12px;
+  transform: translateY(-50%);
+  pointer-events: none;
 }
 
 .notice {
