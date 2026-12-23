@@ -54,6 +54,7 @@ export type ReceiptProcessingDatabase = {
           drive_file_url: string | null
           status: string
           created_at: string
+          usage_counted: boolean
         }
         Insert: {
           id?: string
@@ -71,6 +72,7 @@ export type ReceiptProcessingDatabase = {
           drive_file_url?: string | null
           status?: string
           created_at?: string
+          usage_counted?: boolean
         }
         Update: {
           id?: string
@@ -88,6 +90,7 @@ export type ReceiptProcessingDatabase = {
           drive_file_url?: string | null
           status?: string
           created_at?: string
+          usage_counted?: boolean
         }
         Relationships: []
       }
@@ -111,7 +114,16 @@ export type ReceiptProcessingDatabase = {
       }
     }
     Views: Record<string, never>
-    Functions: Record<string, never>
+    Functions: {
+      record_receipt_usage: {
+        Args: {
+          p_receipt_id: string
+          p_workspace_id: string
+          p_month_year: string
+        }
+        Returns: boolean
+      }
+    }
     Enums: Record<string, never>
     CompositeTypes: Record<string, never>
   }

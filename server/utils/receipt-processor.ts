@@ -435,34 +435,23 @@ async function resolveTarget(
   }
 }
 
-async function updateUsageLog(
+async function recordReceiptUsage(
   supabase: ReturnType<typeof serverSupabaseServiceRole<ReceiptProcessingDatabase>>,
+  receiptId: string,
   workspaceId: string,
   monthYear: string
 ) {
-  const { data: usageLog, error: usageError } = await supabase
-    .from('usage_logs')
-    .select('receipts_processed')
-    .eq('workspace_id', workspaceId)
-    .eq('month_year', monthYear)
-    .maybeSingle()
+  const { error } = await supabase.rpc(
+    'record_receipt_usage',
+    {
+      p_receipt_id: receiptId,
+      p_workspace_id: workspaceId,
+      p_month_year: monthYear
+    }
+  )
 
-  if (usageError) {
-    throw usageError
-  }
-
-  const { error: upsertError } = await supabase
-    .from('usage_logs')
-    .upsert({
-      workspace_id: workspaceId,
-      month_year: monthYear,
-      receipts_processed: (usageLog?.receipts_processed ?? 0) + 1
-    }, {
-      onConflict: 'workspace_id,month_year'
-    })
-
-  if (upsertError) {
-    throw upsertError
+  if (error) {
+    throw error
   }
 }
 
@@ -487,15 +476,18 @@ export async function extractReceiptImage(
 export async function ingestReceiptImage(
   event: Event,
   imageDataUrl: string,
-  caption: string | null
+  caption: string | null,
+  requestedReceiptId?: string
 ) {
   const details = await extractReceiptImage(event, imageDataUrl)
   const supabase = serverSupabaseServiceRole<ReceiptProcessingDatabase>(event)
   const target = await resolveTarget(supabase, caption)
+  const receiptId = requestedReceiptId || crypto.randomUUID()
 
   const { error: insertError } = await supabase
     .from('receipts')
     .insert({
+      id: receiptId,
       workspace_id: target.workspaceId,
       member_id: target.memberId,
       merchant_name: details.merchant_name,
@@ -511,12 +503,30 @@ export async function ingestReceiptImage(
       status: 'pending'
     })
 
-  if (insertError) {
+  if (insertError && insertError.code !== '23505') {
     throw insertError
   }
 
-  await updateUsageLog(
+  if (insertError) {
+    const { data: existingReceipt, error: lookupError } = await supabase
+      .from('receipts')
+      .select('id')
+      .eq('id', receiptId)
+      .eq('workspace_id', target.workspaceId)
+      .maybeSingle()
+
+    if (lookupError) {
+      throw lookupError
+    }
+
+    if (!existingReceipt) {
+      throw insertError
+    }
+  }
+
+  await recordReceiptUsage(
     supabase,
+    receiptId,
     target.workspaceId,
     details.transaction_date.slice(0, 7)
   )

@@ -103,7 +103,16 @@ type DashboardDatabase = {
       }
     }
     Views: Record<string, never>
-    Functions: Record<string, never>
+    Functions: {
+      record_receipt_usage: {
+        Args: {
+          p_receipt_id: string
+          p_workspace_id: string
+          p_month_year: string
+        }
+        Returns: boolean
+      }
+    }
     Enums: Record<string, never>
     CompositeTypes: Record<string, never>
   }
@@ -193,6 +202,7 @@ const checkingMidtransConfig = ref(false)
 const receiptFileInput = ref<HTMLInputElement | null>(null)
 const receiptPreviewUrl = ref('')
 const receiptPhotoFile = ref<File | null>(null)
+const receiptId = ref('')
 
 const availableBillingPlans = [
   { tier: 'starter', ...BILLING_PLANS.starter },
@@ -733,6 +743,17 @@ function clearReceiptPreviewUrl() {
   }
 }
 
+function isExistingStorageError(error: {
+  statusCode?: string | number
+  message?: string
+}) {
+  const message = error.message?.toLowerCase() ?? ''
+
+  return error.statusCode === 409
+    || error.statusCode === '409'
+    || message.includes('already exists')
+}
+
 function resetReceiptPreview() {
   clearReceiptPreviewUrl()
   receiptFormOpen.value = false
@@ -747,6 +768,7 @@ function resetReceiptPreview() {
   receiptForm.currencyCode = 'USD'
   receiptForm.notes = ''
   receiptPhotoFile.value = null
+  receiptId.value = ''
 
   if (receiptFileInput.value) {
     receiptFileInput.value.value = ''
@@ -781,6 +803,7 @@ async function handleReceiptPhotoChange(event: Event) {
   clearReceiptPreviewUrl()
   receiptPreviewUrl.value = URL.createObjectURL(file)
   receiptPhotoFile.value = file
+  receiptId.value = crypto.randomUUID()
   receiptFormOpen.value = true
   receiptExtracting.value = true
 
@@ -828,7 +851,8 @@ async function recordReceipt() {
   try {
     const payload = buildReceiptSavePayload(receiptForm)
     const monthYear = payload.transaction_date.slice(0, 7)
-    const receiptId = crypto.randomUUID()
+    const currentReceiptId = receiptId.value || crypto.randomUUID()
+    receiptId.value = currentReceiptId
     let receiptPhotoPath: string | null = null
 
     if (receiptPhotoFile.value) {
@@ -837,7 +861,7 @@ async function recordReceipt() {
         : receiptPhotoFile.value.type === 'image/webp'
           ? 'webp'
           : 'jpg'
-      receiptPhotoPath = `${workspaceId}/receipts/${receiptId}.${extension}`
+      receiptPhotoPath = `${workspaceId}/receipts/${currentReceiptId}.${extension}`
       const { error: uploadError } = await supabase.storage
         .from('receipts')
         .upload(receiptPhotoPath, receiptPhotoFile.value, {
@@ -845,7 +869,7 @@ async function recordReceipt() {
           upsert: false
         })
 
-      if (uploadError) {
+      if (uploadError && !isExistingStorageError(uploadError)) {
         throw uploadError
       }
     }
@@ -853,7 +877,7 @@ async function recordReceipt() {
     const { error: insertError } = await supabase
       .from('receipts')
       .insert({
-        id: receiptId,
+        id: currentReceiptId,
         workspace_id: workspaceId,
         member_id: null,
         ...payload,
@@ -861,7 +885,7 @@ async function recordReceipt() {
         status: 'pending'
       })
 
-    if (insertError) {
+    if (insertError && insertError.code !== '23505') {
       if (receiptPhotoPath) {
         const { error: cleanupError } = await supabase.storage
           .from('receipts')
@@ -878,7 +902,38 @@ async function recordReceipt() {
       throw insertError
     }
 
+    if (insertError) {
+      const { data: existingReceipt, error: existingReceiptError } = await supabase
+        .from('receipts')
+        .select('id')
+        .eq('id', currentReceiptId)
+        .eq('workspace_id', workspaceId)
+        .maybeSingle()
+
+      if (existingReceiptError) {
+        throw existingReceiptError
+      }
+
+      if (!existingReceipt) {
+        throw insertError
+      }
+    }
+
     receiptInserted = true
+
+    const { error: usageUpdateError } = await supabase.rpc(
+      'record_receipt_usage',
+      {
+        p_receipt_id: currentReceiptId,
+        p_workspace_id: workspaceId,
+        p_month_year: monthYear
+      }
+    )
+
+    if (usageUpdateError) {
+      throw usageUpdateError
+    }
+
     receiptForm.merchantName = ''
     receiptForm.receiptNumber = ''
     receiptForm.transactionDate = todayDateInput()
@@ -889,31 +944,9 @@ async function recordReceipt() {
     receiptForm.currencyCode = 'USD'
     receiptForm.notes = ''
     receiptPhotoFile.value = null
+    receiptId.value = ''
     receiptFormOpen.value = false
     clearReceiptPreviewUrl()
-
-    const { data: usageLog, error: usageLogError } = await supabase
-      .from('usage_logs')
-      .select('receipts_processed')
-      .eq('workspace_id', workspaceId)
-      .eq('month_year', monthYear)
-      .maybeSingle()
-
-    if (usageLogError) {
-      throw usageLogError
-    }
-
-    const { error: usageUpdateError } = await supabase
-      .from('usage_logs')
-      .upsert({
-        workspace_id: workspaceId,
-        month_year: monthYear,
-        receipts_processed: (usageLog?.receipts_processed ?? 0) + 1
-      }, { onConflict: 'workspace_id,month_year' })
-
-    if (usageUpdateError) {
-      throw usageUpdateError
-    }
 
     await loadWorkspaceActivity(workspaceId)
   } catch (error) {

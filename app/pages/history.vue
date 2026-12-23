@@ -61,6 +61,7 @@ const signingOut = ref(false)
 const deletingReceiptId = ref<string | null>(null)
 const photoUrls = ref<Record<string, string>>({})
 const photoLoadError = ref('')
+const photoRotation = ref(0)
 
 const editForm = reactive({
   merchantName: '',
@@ -320,34 +321,17 @@ async function deleteReceipt(receipt: ReceiptRow) {
   deletingReceiptId.value = receipt.id
 
   try {
-    const { error } = await supabase
-      .from('receipts')
-      .delete()
-      .eq('id', receipt.id)
-      .eq('workspace_id', workspace.value.id)
-
-    if (error) {
-      throw error
-    }
+    await $fetch(`/api/receipts/${receipt.id}`, {
+      method: 'DELETE',
+      body: {
+        workspace_id: workspace.value.id
+      }
+    })
 
     receipts.value = receipts.value.filter(item => item.id !== receipt.id)
 
     if (selectedReceipt.value?.id === receipt.id) {
       closeModal()
-    }
-
-    const storagePath = receipt.drive_file_url
-      ? receiptStoragePath(receipt.drive_file_url)
-      : ''
-
-    if (storagePath) {
-      const { error: storageError } = await supabase.storage
-        .from('receipts')
-        .remove([storagePath])
-
-      if (storageError) {
-        pageError.value = 'Receipt deleted, but its photo could not be removed.'
-      }
     }
   } catch (error) {
     pageError.value = error instanceof Error
@@ -362,6 +346,7 @@ function openModal(receipt: ReceiptRow, mode: 'preview' | 'edit') {
   selectedReceipt.value = receipt
   modalMode.value = mode
   modalError.value = ''
+  photoRotation.value = 0
   editForm.merchantName = receipt.merchant_name
   editForm.receiptNumber = receipt.receipt_number ?? ''
   editForm.totalAmount = String(receipt.total_amount)
@@ -374,6 +359,11 @@ function openModal(receipt: ReceiptRow, mode: 'preview' | 'edit') {
 function closeModal() {
   selectedReceipt.value = null
   modalError.value = ''
+  photoRotation.value = 0
+}
+
+function rotatePhoto() {
+  photoRotation.value = (photoRotation.value + 90) % 360
 }
 
 async function saveEdit() {
@@ -452,12 +442,6 @@ onMounted(loadHistory)
       </NuxtLink>
       <div class="topbar-right">
         <span class="user-email">{{ user?.email }}</span>
-        <NuxtLink
-          to="/"
-          class="history-link"
-        >
-          Dashboard
-        </NuxtLink>
         <NuxtLink
           to="/history"
           class="history-link history-link-active"
@@ -578,41 +562,50 @@ onMounted(loadHistory)
               <strong>{{ formatAmount(receipt) }}</strong>
             </div>
             <div class="card-actions">
-              <button
+              <UButton
                 type="button"
+                color="neutral"
+                variant="outline"
                 class="button button-outline"
                 @click="openModal(receipt, 'preview')"
               >
                 Preview
-              </button>
-              <button
+              </UButton>
+              <UButton
                 v-if="isSameJakartaDay(receipt.created_at)"
                 type="button"
+                color="neutral"
+                variant="outline"
                 class="button"
                 @click="openModal(receipt, 'edit')"
               >
                 Edit
-              </button>
-              <button
+              </UButton>
+              <UButton
                 v-else
                 type="button"
+                color="neutral"
+                variant="outline"
                 class="button button-locked"
                 disabled
                 title="Locked after the same calendar day (Asia/Jakarta)"
                 aria-label="Edit locked after the same calendar day"
               >
                 Locked
-              </button>
-              <button
+              </UButton>
+              <UButton
                 type="button"
+                color="error"
+                variant="outline"
                 class="button button-delete"
                 :disabled="deletingReceiptId !== null"
+                :loading="deletingReceiptId === receipt.id"
                 :aria-label="`Delete ${receipt.merchant_name || 'receipt'}`"
                 @click="deleteReceipt(receipt)"
               >
                 <UIcon name="i-lucide-trash-2" />
                 {{ deletingReceiptId === receipt.id ? 'Deleting...' : 'Delete' }}
-              </button>
+              </UButton>
             </div>
           </div>
         </article>
@@ -663,6 +656,7 @@ onMounted(loadHistory)
             <img
               v-if="selectedPhotoUrl"
               :src="selectedPhotoUrl"
+              :style="{ transform: `rotate(${photoRotation}deg)` }"
               alt="Receipt photo"
             >
             <div
@@ -671,6 +665,32 @@ onMounted(loadHistory)
             >
               <UIcon name="i-lucide-image" />
               <span>Receipt photo unavailable</span>
+            </div>
+            <div
+              v-if="modalMode === 'preview' && selectedPhotoUrl"
+              class="photo-controls"
+            >
+              <UButton
+                type="button"
+                color="neutral"
+                variant="outline"
+                class="photo-control-button"
+                @click="rotatePhoto"
+              >
+                <UIcon name="i-lucide-rotate-cw" />
+                Rotate 90°
+              </UButton>
+              <UButton
+                color="neutral"
+                variant="outline"
+                class="photo-control-button"
+                :to="selectedPhotoUrl"
+                target="_blank"
+                rel="noopener noreferrer"
+              >
+                <UIcon name="i-lucide-external-link" />
+                Open original
+              </UButton>
             </div>
           </div>
 
@@ -1170,6 +1190,7 @@ onMounted(loadHistory)
 }
 
 .photo-pane {
+  position: relative;
   display: grid;
   min-height: 460px;
   place-items: center;
@@ -1182,6 +1203,26 @@ onMounted(loadHistory)
   width: 100%;
   max-height: 650px;
   object-fit: contain;
+  transition: transform 180ms ease;
+}
+
+.photo-controls {
+  position: absolute;
+  right: 12px;
+  bottom: 12px;
+  display: flex;
+  gap: 8px;
+}
+
+.photo-control-button {
+  min-height: 36px;
+  border-radius: 0;
+  border-color: rgba(255, 255, 255, 0.16);
+  background: rgba(8, 10, 15, 0.92);
+  color: #f5f7fb;
+  font-size: 10px;
+  font-weight: 650;
+  letter-spacing: 0;
 }
 
 .photo-placeholder {

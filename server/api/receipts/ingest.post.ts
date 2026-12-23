@@ -12,6 +12,7 @@ const SUPPORTED_IMAGE_TYPES = new Set([
   'image/png',
   'image/webp'
 ])
+const UUID_PATTERN = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i
 
 function hasValidImageSignature(data: Uint8Array, mimeType: string) {
   if (mimeType === 'image/jpeg') {
@@ -106,6 +107,14 @@ export default defineEventHandler(async (event) => {
     ? new TextDecoder().decode(previewPart.data).trim() === 'true'
     : false
   const imageDataUrl = createImageDataUrl(imagePart.data, mimeType)
+  const idempotencyKey = getHeader(event, 'idempotency-key')
+
+  if (idempotencyKey && !UUID_PATTERN.test(idempotencyKey)) {
+    throw createError({
+      statusCode: 400,
+      statusMessage: 'The idempotency-key header must be a UUID.'
+    })
+  }
 
   if (preview) {
     const details = await extractReceiptImage(event, imageDataUrl)
@@ -115,7 +124,8 @@ export default defineEventHandler(async (event) => {
   const details = await ingestReceiptImage(
     event,
     imageDataUrl,
-    caption
+    caption,
+    idempotencyKey || undefined
   )
 
   return { receipt: details }
