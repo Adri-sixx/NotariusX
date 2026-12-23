@@ -1,4 +1,4 @@
-import type { H3Event } from 'h3'
+import { getRequestURL, type H3Event } from 'h3'
 
 type SheetsAction = 'upsert' | 'delete'
 
@@ -66,7 +66,24 @@ function formatWib(value: string | null | undefined) {
     : ''
 }
 
-function buildSheetsReceipt(receipt: SheetsReceipt) {
+function buildAppReceiptUrl(event: H3Event, receiptId: string) {
+  const configuredBaseUrl = readString(
+    getCloudflareContext(event)?.env?.APP_BASE_URL
+  )
+  const requestOrigin = getRequestURL(event).origin
+
+  try {
+    const url = new URL('/history', configuredBaseUrl || requestOrigin)
+    url.searchParams.set('receipt', receiptId)
+    return url.toString()
+  } catch {
+    const url = new URL('/history', requestOrigin)
+    url.searchParams.set('receipt', receiptId)
+    return url.toString()
+  }
+}
+
+function buildSheetsReceipt(event: H3Event, receipt: SheetsReceipt) {
   const now = new Date().toISOString()
 
   return {
@@ -81,7 +98,7 @@ function buildSheetsReceipt(receipt: SheetsReceipt) {
     tax_amount: receipt.tax_amount ?? receipt.tax_or_service ?? 0,
     category: receipt.category ?? '',
     notes: receipt.notes ?? '',
-    app_receipt_url: `/history?receipt=${encodeURIComponent(receipt.id)}`,
+    app_receipt_url: buildAppReceiptUrl(event, receipt.id),
     status: receipt.status ?? '',
     updated_at_wib: formatWib(now)
   }
@@ -116,7 +133,7 @@ export async function syncReceiptToSheets(
       body: JSON.stringify({
         token,
         action,
-        receipt: buildSheetsReceipt(receipt)
+        receipt: buildSheetsReceipt(event, receipt)
       })
     })
 
