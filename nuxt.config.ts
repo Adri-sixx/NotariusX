@@ -36,10 +36,35 @@ export default defineNuxtConfig({
 
   // The authenticated dashboard needs Supabase configuration at runtime.
   routeRules: {
-    '/': { prerender: false }
+    '/': {
+      prerender: false,
+      headers: {
+        'cache-control': 'public, max-age=0, must-revalidate'
+      }
+    },
+    '/_nuxt/**': {
+      headers: {
+        'cache-control': 'public, max-age=31536000, immutable'
+      }
+    },
+    '/**': {
+      headers: {
+        'cache-control': 'public, max-age=0, must-revalidate'
+      }
+    }
   },
 
   compatibilityDate: '2026-06-30',
+
+  nitro: {
+    preset: 'cloudflare_module',
+    cloudflare: {
+      deployConfig: true,
+      wrangler: {
+        name: 'notariusx'
+      }
+    }
+  },
 
   eslint: {
     config: {
