@@ -921,6 +921,16 @@ async function recordReceipt() {
 
     receiptInserted = true
 
+    void $fetch('/api/receipts/sync', {
+      method: 'POST',
+      body: {
+        workspace_id: workspaceId,
+        receipt_id: currentReceiptId
+      }
+    }).catch((error) => {
+      console.error('Google Sheets sync request failed.', error)
+    })
+
     const { error: usageUpdateError } = await supabase.rpc(
       'record_receipt_usage',
       {

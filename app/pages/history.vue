@@ -45,6 +45,10 @@ type ReceiptPatchResponse = {
   receipt: ReceiptRow
 }
 
+type ReceiptSyncResponse = {
+  synced: boolean
+}
+
 const supabase = useSupabaseClient<HistoryDatabase>()
 const user = useSupabaseUser()
 const workspace = ref<{ id: string, business_name: string } | null>(null)
@@ -59,6 +63,9 @@ const saving = ref(false)
 const modalError = ref('')
 const signingOut = ref(false)
 const deletingReceiptId = ref<string | null>(null)
+const syncingReceiptId = ref<string | null>(null)
+const syncFeedback = ref('')
+const syncFeedbackError = ref(false)
 const photoUrls = ref<Record<string, string>>({})
 const photoLoadError = ref('')
 const photoRotation = ref(0)
@@ -342,6 +349,41 @@ async function deleteReceipt(receipt: ReceiptRow) {
   }
 }
 
+async function syncReceipt(receipt: ReceiptRow) {
+  if (!workspace.value) {
+    syncFeedback.value = 'Unable to sync because the workspace is missing.'
+    syncFeedbackError.value = true
+    return
+  }
+
+  syncingReceiptId.value = receipt.id
+  syncFeedback.value = ''
+  syncFeedbackError.value = false
+
+  try {
+    const response = await $fetch<ReceiptSyncResponse>('/api/receipts/sync', {
+      method: 'POST',
+      body: {
+        workspace_id: workspace.value.id,
+        receipt_id: receipt.id
+      }
+    })
+
+    if (!response.synced) {
+      throw new Error('Google Sheets did not accept this receipt.')
+    }
+
+    syncFeedback.value = `${receipt.merchant_name || 'Receipt'} synced to Google Sheets.`
+  } catch (error) {
+    syncFeedbackError.value = true
+    syncFeedback.value = error instanceof Error
+      ? error.message
+      : 'Unable to sync this receipt to Google Sheets.'
+  } finally {
+    syncingReceiptId.value = null
+  }
+}
+
 function openModal(receipt: ReceiptRow, mode: 'preview' | 'edit') {
   selectedReceipt.value = receipt
   modalMode.value = mode
@@ -524,6 +566,13 @@ onMounted(loadHistory)
       >
         {{ photoLoadError }}
       </p>
+      <p
+        v-if="syncFeedback"
+        :class="['notice', syncFeedbackError ? 'notice-error' : 'notice-success']"
+        role="status"
+      >
+        {{ syncFeedback }}
+      </p>
 
       <section
         v-if="loading"
@@ -605,6 +654,18 @@ onMounted(loadHistory)
               >
                 <UIcon name="i-lucide-trash-2" />
                 {{ deletingReceiptId === receipt.id ? 'Deleting...' : 'Delete' }}
+              </UButton>
+              <UButton
+                type="button"
+                color="neutral"
+                variant="outline"
+                class="button button-sync"
+                :loading="syncingReceiptId === receipt.id"
+                :disabled="syncingReceiptId !== null"
+                @click="syncReceipt(receipt)"
+              >
+                <UIcon name="i-lucide-sheet" />
+                Sync to Sheets
               </UButton>
             </div>
           </div>
@@ -997,6 +1058,12 @@ onMounted(loadHistory)
   background: rgba(239, 112, 112, 0.08);
   color: #ffc2c2;
   font-size: 11px;
+}
+
+.notice-success {
+  border-left-color: #69d6a4;
+  background: rgba(105, 214, 164, 0.08);
+  color: #b7efd5;
 }
 
 .loading-state,

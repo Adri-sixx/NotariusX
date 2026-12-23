@@ -1,4 +1,5 @@
 import { serverSupabaseServiceRole, serverSupabaseUser } from '#supabase/server'
+import { queueReceiptSheetsSync } from '../../utils/sheets-sync'
 
 type ReceiptDeleteDatabase = {
   public: {
@@ -14,6 +15,17 @@ type ReceiptDeleteDatabase = {
           id: string
           workspace_id: string
           drive_file_url: string | null
+          created_at: string
+          transaction_date: string
+          transaction_time: string | null
+          merchant_name: string
+          receipt_number: string | null
+          currency_code: string | null
+          total_amount: number | string
+          tax_amount: number | string | null
+          category: string | null
+          notes: string | null
+          status: string | null
         }
         Insert: Record<string, never>
         Update: Record<string, never>
@@ -101,7 +113,7 @@ export default defineEventHandler(async (event) => {
 
   const { data: receipt, error: receiptError } = await supabase
     .from('receipts')
-    .select('id, workspace_id, drive_file_url')
+    .select('*')
     .eq('id', receiptId)
     .eq('workspace_id', workspaceId)
     .maybeSingle()
@@ -154,6 +166,8 @@ export default defineEventHandler(async (event) => {
       statusMessage: deleteError.message
     })
   }
+
+  queueReceiptSheetsSync(event, 'delete', receipt)
 
   return { success: true }
 })

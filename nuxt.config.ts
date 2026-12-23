@@ -27,6 +27,8 @@ export default defineNuxtConfig({
     midtransIsProduction: false,
     openaiApiKey: '',
     openaiModel: 'gpt-4o-mini',
+    sheetsWebhookUrl: '',
+    sheetsWebhookToken: '',
     public: {
       midtransClientKey: ''
     }

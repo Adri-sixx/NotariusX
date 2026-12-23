@@ -1,4 +1,5 @@
 import { serverSupabaseServiceRole, serverSupabaseUser } from '#supabase/server'
+import { queueReceiptSheetsSync } from '../../utils/sheets-sync'
 
 type ReceiptPatchDatabase = {
   public: {
@@ -15,13 +16,16 @@ type ReceiptPatchDatabase = {
           workspace_id: string
           merchant_name: string
           receipt_number: string | null
-          transaction_date: string
           total_amount: number
           tax_amount: number
           currency_code: string
           category: string
           notes: string | null
           drive_file_url: string | null
+          transaction_date: string
+          transaction_time: string | null
+          tax_or_service: number | string | null
+          status: string | null
           created_at: string
         }
         Insert: Record<string, never>
@@ -224,6 +228,8 @@ export default defineEventHandler(async (event) => {
       statusMessage: 'Receipt not found in this workspace.'
     })
   }
+
+  queueReceiptSheetsSync(event, 'upsert', updatedReceipt)
 
   return { receipt: updatedReceipt }
 })
