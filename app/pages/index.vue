@@ -203,6 +203,7 @@ const receiptFileInput = ref<HTMLInputElement | null>(null)
 const receiptPreviewUrl = ref('')
 const receiptPhotoFile = ref<File | null>(null)
 const receiptId = ref('')
+const openingReceiptFileId = ref<string | null>(null)
 
 const availableBillingPlans = [
   { tier: 'starter', ...BILLING_PLANS.starter },
@@ -979,6 +980,42 @@ async function recordReceipt() {
     }
   } finally {
     submittingReceipt.value = false
+  }
+}
+
+async function openReceiptFile(receipt: Receipt) {
+  if (receipt.id === undefined || receipt.id === null) {
+    receiptActionError.value = 'Unable to open this receipt because its ID is missing.'
+    return
+  }
+
+  const receiptId = String(receipt.id)
+  receiptActionError.value = ''
+  openingReceiptFileId.value = receiptId
+  const fileWindow = window.open('', '_blank')
+
+  if (fileWindow) {
+    fileWindow.opener = null
+  }
+
+  try {
+    if (!fileWindow) {
+      throw new Error('Allow pop-ups to open the receipt file.')
+    }
+
+    const response = await $fetch<{ signedUrl: string }>(
+      `/api/receipts/${receiptId}/file`
+    )
+
+    fileWindow.location.href = response.signedUrl
+  } catch (error) {
+    fileWindow?.close()
+    receiptActionError.value = formatStructuredError(
+      error,
+      'Unable to open receipt file'
+    )
+  } finally {
+    openingReceiptFileId.value = null
   }
 }
 
@@ -2174,16 +2211,19 @@ onUnmounted(clearReceiptPreviewUrl)
                   <span>{{ receipt.category || 'Uncategorized' }}</span>
                   <span>{{ receiptMemberName(receipt) }}</span>
                 </p>
-                <a
+                <UButton
                   v-if="receipt.drive_file_url"
-                  :href="receipt.drive_file_url"
+                  type="button"
+                  color="neutral"
+                  variant="link"
                   class="receipt-file-link"
-                  target="_blank"
-                  rel="noopener noreferrer"
+                  :loading="openingReceiptFileId === String(receipt.id)"
+                  :disabled="openingReceiptFileId !== null"
+                  @click="openReceiptFile(receipt)"
                 >
                   View receipt file
                   <UIcon name="i-lucide-arrow-up-right" />
-                </a>
+                </UButton>
               </div>
               <div class="receipt-review">
                 <div class="receipt-financials">
