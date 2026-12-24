@@ -240,7 +240,6 @@ const workspaceForm = reactive({
 
 const memberForm = reactive({
   name: '',
-  role: 'member',
   phoneNumber: ''
 })
 
@@ -1193,23 +1192,17 @@ async function createMember() {
   submittingMember.value = true
 
   try {
-    const { error } = await supabase
-      .from('members')
-      .insert({
+    await $fetch('/api/members', {
+      method: 'POST',
+      body: {
         workspace_id: workspace.value.id,
         name: memberForm.name.trim(),
         phone_number: phoneNumber,
-        role: memberForm.role,
-        is_active: true
-      })
-
-    if (error) {
-      memberError.value = error.message
-      return
-    }
+        role: 'member'
+      }
+    })
 
     memberForm.name = ''
-    memberForm.role = 'member'
     memberForm.phoneNumber = ''
     memberCountryCode.value = '+1'
     memberFormOpen.value = false
@@ -1239,18 +1232,13 @@ async function toggleMemberActive(member: TeamMember) {
   teamActionError.value = ''
 
   try {
-    const { error } = await supabase
-      .from('members')
-      .update({ is_active: !member.is_active })
-      .eq('id', member.id)
-      .eq('workspace_id', workspace.value.id)
-      .select('id')
-      .single()
-
-    if (error) {
-      teamActionError.value = error.message
-      return
-    }
+    await $fetch(`/api/members/${member.id}`, {
+      method: 'PATCH',
+      body: {
+        workspace_id: workspace.value.id,
+        is_active: !member.is_active
+      }
+    })
 
     await loadWorkspaceActivity(workspace.value.id)
   } catch (error) {
@@ -1271,18 +1259,12 @@ async function deleteMember(memberId: string) {
   teamActionError.value = ''
 
   try {
-    const { error } = await supabase
-      .from('members')
-      .delete()
-      .eq('id', memberId)
-      .eq('workspace_id', workspace.value.id)
-      .select('id')
-      .single()
-
-    if (error) {
-      teamActionError.value = error.message
-      return
-    }
+    await $fetch(`/api/members/${memberId}`, {
+      method: 'DELETE',
+      body: {
+        workspace_id: workspace.value.id
+      }
+    })
 
     await loadWorkspaceActivity(workspace.value.id)
   } catch (error) {
@@ -1831,31 +1813,6 @@ onUnmounted(clearReceiptPreviewUrl)
                   autocomplete="tel-national"
                   required
                 />
-              </div>
-            </UFormField>
-            <UFormField
-              label="Role"
-              name="role"
-            >
-              <div class="member-role-select-wrap">
-                <select
-                  v-model="memberForm.role"
-                  name="role"
-                  class="member-role-select"
-                >
-                  <option value="member">
-                    member
-                  </option>
-                  <option value="admin">
-                    admin
-                  </option>
-                </select>
-                <span
-                  class="member-role-chevron"
-                  aria-hidden="true"
-                >
-                  <UIcon name="i-lucide-chevron-down" />
-                </span>
               </div>
             </UFormField>
             <div class="member-form-submit">
@@ -2514,46 +2471,6 @@ onUnmounted(clearReceiptPreviewUrl)
   font-size: 12px;
   line-height: 1;
   letter-spacing: 0;
-}
-
-.member-role-select {
-  display: block;
-  width: 100%;
-  height: 42px;
-  padding: 0 36px 0 12px;
-  border: 1px solid rgba(255, 255, 255, 0.1);
-  border-radius: 0;
-  background: rgba(5, 7, 11, 0.7);
-  color: #f3f5f9;
-  font-size: 12px;
-  line-height: 1;
-  letter-spacing: 0;
-  appearance: none;
-}
-
-.member-role-select-wrap {
-  position: relative;
-}
-
-.member-role-chevron {
-  position: absolute;
-  top: 0;
-  right: 18px;
-  bottom: 0;
-  display: flex;
-  align-items: center;
-  color: #9299a8;
-  font-size: 14px;
-  pointer-events: none;
-}
-
-.member-role-chevron :deep(svg) {
-  display: block;
-}
-
-.member-role-select option {
-  background: #10131b;
-  color: #f3f5f9;
 }
 
 .setup-form > :deep(button),
