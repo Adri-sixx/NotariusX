@@ -1,0 +1,933 @@
+<script setup lang="ts">
+/* eslint-disable better-tailwindcss/no-unknown-classes */
+type IntelligenceDatabase = {
+  public: {
+    Tables: {
+      workspaces: {
+        Row: { id: string, owner_id: string, business_name: string }
+        Insert: Record<string, never>
+        Update: Record<string, never>
+        Relationships: []
+      }
+      receipts: {
+        Row: ReceiptRow
+        Insert: Record<string, never>
+        Update: Record<string, never>
+        Relationships: []
+      }
+    }
+    Views: Record<string, never>
+    Functions: Record<string, never>
+    Enums: Record<string, never>
+    CompositeTypes: Record<string, never>
+  }
+}
+
+type ReceiptRow = {
+  id: string
+  workspace_id: string
+  merchant_name: string
+  receipt_number: string | null
+  transaction_date: string
+  transaction_time: string | null
+  total_amount: number | string
+  tax_amount: number | string | null
+  currency_code: string | null
+  category: string | null
+  notes: string | null
+  status: string | null
+  created_at: string
+}
+
+type Metrics = {
+  receipt_count: number
+  total_amount: number | null
+  tax_amount: number | null
+  average_amount: number | null
+  currency: string | null
+  currency_totals: Record<string, number>
+  merchant_frequency: Array<{ name: string, count: number, total_amount: number }>
+  category_frequency: Array<{ name: string, count: number, total_amount: number }>
+  period_comparison: {
+    available: boolean
+    latest_period: string | null
+    previous_period: string | null
+    change_amount: number | null
+    change_percent: number | null
+  }
+}
+
+type AnalysisRow = {
+  id: string
+  workspace_id: string
+  created_by: string
+  title: string
+  prompt: string
+  receipt_ids: string[]
+  computed_metrics: Metrics
+  ai_insight: string
+  created_at: string
+}
+
+const supabase = useSupabaseClient<IntelligenceDatabase>()
+const user = useSupabaseUser()
+const workspace = ref<{ id: string, business_name: string } | null>(null)
+const receipts = ref<ReceiptRow[]>([])
+const analyses = ref<AnalysisRow[]>([])
+const selectedReceiptIds = ref<string[]>([])
+const prompt = ref('')
+const previewAnalysis = ref<AnalysisRow | null>(null)
+const loading = ref(true)
+const analyzing = ref(false)
+const pageError = ref('')
+const analyzeError = ref('')
+const dateFilter = ref('')
+const statusFilter = ref('all')
+
+const quickPrompts = [
+  'Total pengeluaran',
+  'Item/merchant paling sering',
+  'Bandingkan pengeluaran',
+  'Rekomendasi efisiensi'
+]
+
+const filteredReceipts = computed(() => receipts.value.filter((receipt) => {
+  const dateMatches = !dateFilter.value
+    || receipt.transaction_date?.slice(0, 10) === dateFilter.value
+  const status = receipt.status?.toLowerCase() || 'pending'
+  const statusMatches = statusFilter.value === 'all'
+    || status === statusFilter.value
+
+  return dateMatches && statusMatches
+}))
+
+const previewReceipts = computed(() => {
+  if (!previewAnalysis.value) {
+    return []
+  }
+
+  return previewAnalysis.value.receipt_ids
+    .map(id => receipts.value.find(receipt => receipt.id === id))
+    .filter((receipt): receipt is ReceiptRow => Boolean(receipt))
+})
+
+useSeoMeta({
+  title: 'AI Purchase Intelligence | NotariusX',
+  description: 'Analyze purchase patterns across receipts in your workspace.'
+})
+
+function receiptStatus(receipt: ReceiptRow) {
+  const status = receipt.status?.toLowerCase()
+  return status === 'approved' || status === 'rejected' ? status : 'pending'
+}
+
+function formatDate(value: string) {
+  const date = value.length === 10
+    ? new Date(`${value}T00:00:00Z`)
+    : new Date(value)
+
+  if (Number.isNaN(date.getTime())) {
+    return 'Unknown date'
+  }
+
+  return new Intl.DateTimeFormat('en-US', {
+    timeZone: value.length === 10 ? 'UTC' : 'Asia/Jakarta',
+    day: '2-digit',
+    month: 'short',
+    year: 'numeric'
+  }).format(date)
+}
+
+function formatAmount(receipt: ReceiptRow) {
+  const amount = Number(receipt.total_amount)
+  const rawCurrency = receipt.currency_code?.toUpperCase() || 'USD'
+  const currency = /^[A-Z]{3}$/.test(rawCurrency) ? rawCurrency : 'USD'
+
+  return Number.isFinite(amount)
+    ? new Intl.NumberFormat('en-US', {
+        style: 'currency',
+        currency,
+        currencyDisplay: 'code',
+        maximumFractionDigits: 2
+      }).format(amount)
+    : '—'
+}
+
+function formatMetricAmount(amount: number | null, currency: string | null) {
+  if (amount === null) {
+    return 'Mixed currencies'
+  }
+
+  const safeCurrency = currency && /^[A-Z]{3}$/.test(currency)
+    ? currency
+    : 'USD'
+
+  return new Intl.NumberFormat('en-US', {
+    style: 'currency',
+    currency: safeCurrency,
+    currencyDisplay: 'code',
+    maximumFractionDigits: 2
+  }).format(amount)
+}
+
+function setQuickPrompt(value: string) {
+  prompt.value = value
+}
+
+async function loadIntelligence() {
+  loading.value = true
+  pageError.value = ''
+
+  try {
+    const { data: sessionData, error: sessionError } = await supabase.auth.getSession()
+
+    if (sessionError) {
+      throw sessionError
+    }
+
+    const userId = sessionData.session?.user.id
+
+    if (!userId) {
+      await navigateTo('/login')
+      return
+    }
+
+    const { data: workspaceData, error: workspaceError } = await supabase
+      .from('workspaces')
+      .select('id, owner_id, business_name')
+      .eq('owner_id', userId)
+      .order('created_at', { ascending: false })
+      .limit(1)
+      .maybeSingle()
+
+    if (workspaceError) {
+      throw workspaceError
+    }
+
+    workspace.value = workspaceData
+
+    if (!workspaceData) {
+      return
+    }
+
+    const { data: receiptData, error: receiptError } = await supabase
+      .from('receipts')
+      .select('*')
+      .eq('workspace_id', workspaceData.id)
+      .order('transaction_date', { ascending: false })
+
+    if (receiptError) {
+      throw receiptError
+    }
+
+    receipts.value = receiptData ?? []
+
+    const response = await $fetch<{ analyses: AnalysisRow[] }>(
+      '/api/intelligence/history',
+      { query: { workspace_id: workspaceData.id } }
+    )
+    analyses.value = response.analyses
+  } catch (error) {
+    pageError.value = error instanceof Error
+      ? error.message
+      : 'Unable to load purchase intelligence.'
+  } finally {
+    loading.value = false
+  }
+}
+
+async function analyzePurchases() {
+  if (!workspace.value || selectedReceiptIds.value.length === 0 || !prompt.value.trim()) {
+    analyzeError.value = 'Select at least one receipt and enter a question.'
+    return
+  }
+
+  analyzing.value = true
+  analyzeError.value = ''
+
+  try {
+    const response = await $fetch<{ analysis: AnalysisRow }>(
+      '/api/intelligence/analyze',
+      {
+        method: 'POST',
+        body: {
+          workspace_id: workspace.value.id,
+          receipt_ids: selectedReceiptIds.value,
+          prompt: prompt.value.trim()
+        }
+      }
+    )
+
+    previewAnalysis.value = response.analysis
+    analyses.value = [
+      response.analysis,
+      ...analyses.value.filter(item => item.id !== response.analysis.id)
+    ]
+  } catch (error) {
+    analyzeError.value = error instanceof Error
+      ? error.message
+      : 'Purchase analysis failed.'
+  } finally {
+    analyzing.value = false
+  }
+}
+
+function previewHistory(analysis: AnalysisRow) {
+  previewAnalysis.value = analysis
+  analyzeError.value = ''
+}
+
+async function signOut() {
+  await supabase.auth.signOut()
+  await navigateTo('/login')
+}
+
+onMounted(loadIntelligence)
+</script>
+
+<template>
+  <main class="intelligence-page">
+    <header class="topbar">
+      <NuxtLink
+        to="/"
+        class="brand"
+        aria-label="NotariusX dashboard"
+      >
+        <span class="brand-mark">N</span>
+        <span>Notarius<span class="brand-accent">X</span></span>
+      </NuxtLink>
+      <div class="topbar-right">
+        <span class="user-email">{{ user?.email }}</span>
+        <NuxtLink
+          to="/history"
+          class="nav-link"
+        >
+          History
+        </NuxtLink>
+        <NuxtLink
+          to="/intelligence"
+          class="nav-link nav-link-active"
+        >
+          AI Intelligence
+        </NuxtLink>
+        <UButton
+          color="neutral"
+          variant="outline"
+          @click="signOut"
+        >
+          Sign out
+          <template #trailing>
+            <UIcon name="i-lucide-log-out" />
+          </template>
+        </UButton>
+      </div>
+    </header>
+
+    <div class="page-content">
+      <section class="heading">
+        <div>
+          <p class="eyebrow">
+            WORKSPACE / AI PURCHASE INTELLIGENCE
+          </p>
+          <h1>Understand every purchase<span>.</span></h1>
+        </div>
+        <p>
+          Combine receipts, calculate server-side metrics, and ask AI for
+          concise patterns and efficiency recommendations.
+        </p>
+      </section>
+
+      <p
+        v-if="pageError"
+        class="page-error"
+        role="alert"
+      >
+        {{ pageError }}
+      </p>
+
+      <div
+        v-if="loading"
+        class="loading"
+      >
+        Loading workspace receipts...
+      </div>
+
+      <div
+        v-else
+        class="intelligence-grid"
+      >
+        <section class="panel receipt-panel">
+          <div class="panel-heading">
+            <div>
+              <p class="panel-kicker">
+                DATA SOURCE
+              </p>
+              <h2>Select receipts</h2>
+            </div>
+            <span>{{ selectedReceiptIds.length }} selected</span>
+          </div>
+
+          <div class="filters">
+            <label>
+              <span>Date</span>
+              <input
+                v-model="dateFilter"
+                type="date"
+              >
+            </label>
+            <label>
+              <span>Status</span>
+              <select v-model="statusFilter">
+                <option value="all">
+                  All
+                </option>
+                <option value="pending">
+                  Pending
+                </option>
+                <option value="approved">
+                  Approved
+                </option>
+                <option value="rejected">
+                  Rejected
+                </option>
+              </select>
+            </label>
+          </div>
+
+          <div class="receipt-list">
+            <label
+              v-for="receipt in filteredReceipts"
+              :key="receipt.id"
+              class="receipt-option"
+            >
+              <input
+                v-model="selectedReceiptIds"
+                type="checkbox"
+                :value="receipt.id"
+              >
+              <span class="receipt-copy">
+                <strong>{{ receipt.merchant_name }}</strong>
+                <small>
+                  {{ formatDate(receipt.transaction_date) }} ·
+                  {{ receipt.category || 'Uncategorized' }}
+                </small>
+              </span>
+              <span class="receipt-amount">{{ formatAmount(receipt) }}</span>
+              <span class="status">{{ receiptStatus(receipt) }}</span>
+            </label>
+            <p
+              v-if="filteredReceipts.length === 0"
+              class="empty"
+            >
+              No receipts match these filters.
+            </p>
+          </div>
+        </section>
+
+        <section class="panel prompt-panel">
+          <p class="panel-kicker">
+            QUESTION
+          </p>
+          <h2>Ask about the selected purchases</h2>
+          <textarea
+            v-model="prompt"
+            rows="5"
+            maxlength="2000"
+            placeholder="Example: Which merchant and category drive the highest spend?"
+          />
+          <div class="quick-prompts">
+            <button
+              v-for="quickPrompt in quickPrompts"
+              :key="quickPrompt"
+              type="button"
+              @click="setQuickPrompt(quickPrompt)"
+            >
+              {{ quickPrompt }}
+            </button>
+          </div>
+          <p
+            v-if="analyzeError"
+            class="analyze-error"
+            role="alert"
+          >
+            {{ analyzeError }}
+          </p>
+          <UButton
+            color="primary"
+            size="lg"
+            :loading="analyzing"
+            :disabled="analyzing"
+            @click="analyzePurchases"
+          >
+            Analyze with AI
+            <template #trailing>
+              <UIcon name="i-lucide-sparkles" />
+            </template>
+          </UButton>
+        </section>
+
+        <section class="panel preview-panel">
+          <div class="panel-heading">
+            <div>
+              <p class="panel-kicker">
+                PREVIEW
+              </p>
+              <h2>Analysis result</h2>
+            </div>
+            <span v-if="previewAnalysis">
+              {{ formatDate(previewAnalysis.created_at) }}
+            </span>
+          </div>
+
+          <div
+            v-if="!previewAnalysis"
+            class="preview-empty"
+          >
+            Select receipts and run an analysis to see the preview.
+          </div>
+
+          <template v-else>
+            <div class="metrics-grid">
+              <article>
+                <span>Total amount</span>
+                <strong>
+                  {{ formatMetricAmount(
+                    previewAnalysis.computed_metrics.total_amount,
+                    previewAnalysis.computed_metrics.currency
+                  ) }}
+                </strong>
+              </article>
+              <article>
+                <span>Average</span>
+                <strong>
+                  {{ formatMetricAmount(
+                    previewAnalysis.computed_metrics.average_amount,
+                    previewAnalysis.computed_metrics.currency
+                  ) }}
+                </strong>
+              </article>
+              <article>
+                <span>Tax</span>
+                <strong>
+                  {{ formatMetricAmount(
+                    previewAnalysis.computed_metrics.tax_amount,
+                    previewAnalysis.computed_metrics.currency
+                  ) }}
+                </strong>
+              </article>
+              <article>
+                <span>Receipts</span>
+                <strong>{{ previewAnalysis.computed_metrics.receipt_count }}</strong>
+              </article>
+            </div>
+
+            <div class="insight">
+              <h3>AI insight</h3>
+              <p>{{ previewAnalysis.ai_insight }}</p>
+            </div>
+
+            <div class="analyzed-receipts">
+              <h3>Analyzed receipts</h3>
+              <ul>
+                <li
+                  v-for="receipt in previewReceipts"
+                  :key="receipt.id"
+                >
+                  <span>{{ receipt.merchant_name }}</span>
+                  <strong>{{ formatAmount(receipt) }}</strong>
+                </li>
+              </ul>
+            </div>
+          </template>
+        </section>
+
+        <aside class="panel history-panel">
+          <p class="panel-kicker">
+            SAVED
+          </p>
+          <h2>Analysis history</h2>
+          <button
+            v-for="analysis in analyses"
+            :key="analysis.id"
+            type="button"
+            class="history-item"
+            @click="previewHistory(analysis)"
+          >
+            <strong>{{ analysis.title }}</strong>
+            <span>
+              {{ formatDate(analysis.created_at) }} ·
+              {{ analysis.receipt_ids.length }} receipts
+            </span>
+          </button>
+          <p
+            v-if="analyses.length === 0"
+            class="empty"
+          >
+            No saved analyses yet.
+          </p>
+        </aside>
+      </div>
+    </div>
+  </main>
+</template>
+
+<style scoped>
+.intelligence-page {
+  min-height: 100vh;
+  background: #080a0f;
+  color: #f5f7fb;
+  font-family: Inter, "Helvetica Neue", Arial, sans-serif;
+}
+
+.topbar {
+  min-height: 72px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 24px;
+  padding: 0 48px;
+  border-bottom: 1px solid rgba(255, 255, 255, 0.1);
+}
+
+.brand {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  color: #f5f7fb;
+  text-decoration: none;
+  font-size: 16px;
+  font-weight: 700;
+}
+
+.brand-mark {
+  width: 30px;
+  height: 30px;
+  display: grid;
+  place-items: center;
+  border: 1px solid rgba(255, 255, 255, 0.18);
+  background: #121722;
+}
+
+.brand-accent {
+  color: #789bf1;
+}
+
+.topbar-right {
+  display: flex;
+  align-items: center;
+  gap: 18px;
+}
+
+.user-email,
+.nav-link {
+  color: #9aa3b2;
+  font-size: 12px;
+  text-decoration: none;
+}
+
+.nav-link-active,
+.nav-link:hover {
+  color: #f5f7fb;
+}
+
+.page-content {
+  width: min(1440px, 100%);
+  margin: 0 auto;
+  padding: 48px;
+}
+
+.heading {
+  display: flex;
+  align-items: end;
+  justify-content: space-between;
+  gap: 32px;
+  margin-bottom: 36px;
+}
+
+.heading h1 {
+  margin: 8px 0 0;
+  font-size: clamp(36px, 5vw, 64px);
+  letter-spacing: -0.06em;
+}
+
+.heading h1 span {
+  color: #789bf1;
+}
+
+.heading > p {
+  max-width: 460px;
+  margin: 0;
+  color: #9aa3b2;
+  line-height: 1.6;
+}
+
+.eyebrow,
+.panel-kicker {
+  margin: 0;
+  color: #789bf1;
+  font-size: 10px;
+  font-weight: 700;
+  letter-spacing: 0.16em;
+}
+
+.intelligence-grid {
+  display: grid;
+  grid-template-columns: minmax(320px, 1fr) minmax(320px, 1fr);
+  gap: 16px;
+}
+
+.panel {
+  padding: 24px;
+  border: 1px solid rgba(255, 255, 255, 0.1);
+  background: #10131b;
+}
+
+.panel-heading {
+  display: flex;
+  justify-content: space-between;
+  gap: 16px;
+  margin-bottom: 20px;
+}
+
+.panel h2 {
+  margin: 6px 0 0;
+  font-size: 22px;
+}
+
+.panel-heading > span {
+  color: #9aa3b2;
+  font-size: 11px;
+}
+
+.filters {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 12px;
+  margin-bottom: 16px;
+}
+
+.filters label {
+  display: grid;
+  gap: 6px;
+  color: #9aa3b2;
+  font-size: 11px;
+}
+
+.filters input,
+.filters select,
+.prompt-panel textarea {
+  width: 100%;
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  background: #080a0f;
+  color: #f5f7fb;
+  font: inherit;
+}
+
+.filters input,
+.filters select {
+  min-height: 40px;
+  padding: 0 10px;
+}
+
+.receipt-list {
+  max-height: 390px;
+  overflow: auto;
+}
+
+.receipt-option {
+  display: grid;
+  grid-template-columns: auto 1fr auto;
+  align-items: center;
+  gap: 12px;
+  padding: 14px 0;
+  border-bottom: 1px solid rgba(255, 255, 255, 0.08);
+  cursor: pointer;
+}
+
+.receipt-copy {
+  display: grid;
+  gap: 4px;
+}
+
+.receipt-copy strong,
+.receipt-amount {
+  font-size: 12px;
+}
+
+.receipt-copy small,
+.status {
+  color: #9aa3b2;
+  font-size: 10px;
+}
+
+.status {
+  grid-column: 3;
+  text-transform: uppercase;
+}
+
+.prompt-panel textarea {
+  min-height: 140px;
+  margin: 18px 0 12px;
+  padding: 14px;
+  resize: vertical;
+  line-height: 1.6;
+}
+
+.quick-prompts {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-bottom: 18px;
+}
+
+.quick-prompts button,
+.history-item {
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  background: transparent;
+  color: #c5cbd5;
+  font: inherit;
+  cursor: pointer;
+}
+
+.quick-prompts button {
+  padding: 8px 10px;
+  font-size: 10px;
+}
+
+.quick-prompts button:hover,
+.history-item:hover {
+  border-color: #789bf1;
+  color: #f5f7fb;
+}
+
+.preview-panel {
+  grid-column: 1;
+}
+
+.history-panel {
+  grid-column: 2;
+  grid-row: 2;
+}
+
+.metrics-grid {
+  display: grid;
+  grid-template-columns: repeat(4, 1fr);
+  gap: 8px;
+  margin-bottom: 20px;
+}
+
+.metrics-grid article {
+  display: grid;
+  gap: 8px;
+  padding: 14px;
+  border: 1px solid rgba(255, 255, 255, 0.1);
+  background: #080a0f;
+}
+
+.metrics-grid span,
+.insight h3,
+.analyzed-receipts h3 {
+  color: #9aa3b2;
+  font-size: 10px;
+  font-weight: 600;
+  text-transform: uppercase;
+  letter-spacing: 0.08em;
+}
+
+.metrics-grid strong {
+  font-size: 16px;
+}
+
+.insight,
+.analyzed-receipts {
+  padding-top: 16px;
+  border-top: 1px solid rgba(255, 255, 255, 0.1);
+}
+
+.insight p {
+  white-space: pre-wrap;
+  color: #c5cbd5;
+  line-height: 1.7;
+}
+
+.analyzed-receipts ul {
+  padding: 0;
+  list-style: none;
+}
+
+.analyzed-receipts li {
+  display: flex;
+  justify-content: space-between;
+  padding: 9px 0;
+  border-bottom: 1px solid rgba(255, 255, 255, 0.08);
+  font-size: 12px;
+}
+
+.history-item {
+  width: 100%;
+  display: grid;
+  gap: 6px;
+  margin-top: 10px;
+  padding: 14px;
+  text-align: left;
+}
+
+.history-item strong {
+  color: #f5f7fb;
+  font-size: 12px;
+}
+
+.history-item span,
+.empty,
+.preview-empty,
+.loading,
+.page-error,
+.analyze-error {
+  color: #9aa3b2;
+  font-size: 11px;
+}
+
+.preview-empty {
+  padding: 42px 0;
+  text-align: center;
+}
+
+.page-error,
+.analyze-error {
+  color: #ef9a9a;
+}
+
+@media (max-width: 900px) {
+  .topbar,
+  .page-content {
+    padding-left: 20px;
+    padding-right: 20px;
+  }
+
+  .heading {
+    display: grid;
+  }
+
+  .intelligence-grid {
+    grid-template-columns: 1fr;
+  }
+
+  .preview-panel,
+  .history-panel {
+    grid-column: 1;
+    grid-row: auto;
+  }
+
+  .metrics-grid {
+    grid-template-columns: repeat(2, 1fr);
+  }
+
+  .topbar-right {
+    gap: 10px;
+  }
+
+  .user-email {
+    display: none;
+  }
+}
+</style>

@@ -1390,6 +1390,12 @@ onUnmounted(clearReceiptPreviewUrl)
         >
           History
         </NuxtLink>
+        <NuxtLink
+          to="/intelligence"
+          class="history-link"
+        >
+          AI Intelligence
+        </NuxtLink>
         <UButton
           color="neutral"
           variant="outline"
