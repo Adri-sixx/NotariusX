@@ -239,8 +239,11 @@ export async function generatePurchaseInsight(
             'You are a purchase intelligence analyst.',
             'Use only the supplied computed_metrics and selected_receipts.',
             'Never invent or estimate numbers. If a requested comparison is unavailable, say so.',
-            'Return JSON with an "insight" string containing concise structured text.',
-            'Use short headings and bullets in the insight string.'
+            'Only calculate a difference or percentage comparison when the currencies are the same.',
+            'Return JSON with an "insight" string containing plain natural-language text.',
+            'Use one short summary paragraph followed by several simple bullet points.',
+            'Do not use Markdown symbols such as #, ##, ###, *, or **.',
+            'Use "- " or "• " only for bullet points.'
           ].join(' ')
         },
         {

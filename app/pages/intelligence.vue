@@ -69,6 +69,8 @@ type AnalysisRow = {
   created_at: string
 }
 
+type InsightBlock = { type: 'paragraph', text: string } | { type: 'list', items: string[] }
+
 const supabase = useSupabaseClient<IntelligenceDatabase>()
 const user = useSupabaseUser()
 const workspace = ref<{ id: string, business_name: string } | null>(null)
@@ -169,6 +171,46 @@ function formatMetricAmount(amount: number | null, currency: string | null) {
     maximumFractionDigits: 2
   }).format(amount)
 }
+
+function formatAiInsight(value: string): InsightBlock[] {
+  const blocks: InsightBlock[] = []
+  let listItems: string[] = []
+
+  const flushList = () => {
+    if (listItems.length > 0) {
+      blocks.push({ type: 'list', items: listItems })
+      listItems = []
+    }
+  }
+
+  for (const rawLine of value.split(/\r?\n/)) {
+    const normalizedLine = rawLine.trim().replace(/^#{1,6}\s*/, '')
+    const bulletMatch = normalizedLine.match(/^[-*•]\s+(.+)$/)
+    const cleanedLine = normalizedLine.replace(/\*/g, '').trim()
+
+    if (!cleanedLine) {
+      flushList()
+      continue
+    }
+
+    if (bulletMatch) {
+      listItems.push(bulletMatch[1]!.replace(/\*/g, '').trim())
+      continue
+    }
+
+    flushList()
+    blocks.push({ type: 'paragraph', text: cleanedLine })
+  }
+
+  flushList()
+  return blocks
+}
+
+const previewInsightBlocks = computed(() =>
+  previewAnalysis.value
+    ? formatAiInsight(previewAnalysis.value.ai_insight)
+    : []
+)
 
 function setQuickPrompt(value: string) {
   prompt.value = value
@@ -523,7 +565,22 @@ onMounted(loadIntelligence)
 
             <div class="insight">
               <h3>AI insight</h3>
-              <p>{{ previewAnalysis.ai_insight }}</p>
+              <template
+                v-for="(block, index) in previewInsightBlocks"
+                :key="index"
+              >
+                <p v-if="block.type === 'paragraph'">
+                  {{ block.text }}
+                </p>
+                <ul v-else>
+                  <li
+                    v-for="(item, itemIndex) in block.items"
+                    :key="itemIndex"
+                  >
+                    {{ item }}
+                  </li>
+                </ul>
+              </template>
             </div>
 
             <div class="analyzed-receipts">
@@ -846,6 +903,13 @@ onMounted(loadIntelligence)
 
 .insight p {
   white-space: pre-wrap;
+  color: #c5cbd5;
+  line-height: 1.7;
+}
+
+.insight ul {
+  margin: 8px 0 16px;
+  padding-left: 20px;
   color: #c5cbd5;
   line-height: 1.7;
 }
