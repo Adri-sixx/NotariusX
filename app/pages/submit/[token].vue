@@ -29,6 +29,7 @@ const extracting = ref(false)
 const submitting = ref(false)
 const formError = ref('')
 const complete = ref(false)
+const zoomOpen = ref(false)
 
 const form = reactive({
   merchantName: '',
@@ -189,24 +190,63 @@ async function submitReceipt() {
           <span>{{ access.member.name }}</span>
         </div>
 
-        <label class="photo-picker">
-          <input
-            type="file"
-            accept="image/jpeg,image/png,image/webp"
-            capture="environment"
-            @change="handlePhotoChange"
+        <div class="photo-picker">
+          <label class="photo-input">
+            <input
+              type="file"
+              accept="image/jpeg,image/png,image/webp"
+              capture="environment"
+              @change="handlePhotoChange"
+            >
+            <img
+              v-if="previewUrl"
+              :src="previewUrl"
+              alt="Receipt preview"
+            >
+            <div
+              v-else
+              class="photo-placeholder"
+            >
+              <UIcon name="i-lucide-camera" />
+              <strong>Take or upload photo</strong>
+              <span>JPEG, PNG, or WebP</span>
+            </div>
+          </label>
+          <UButton
+            v-if="previewUrl"
+            type="button"
+            color="neutral"
+            variant="solid"
+            class="photo-zoom-button"
+            aria-label="Enlarge receipt photo"
+            @click="zoomOpen = true"
           >
-          <img v-if="previewUrl" :src="previewUrl" alt="Receipt preview">
-          <div v-else class="photo-placeholder">
-            <UIcon name="i-lucide-camera" />
-            <strong>Take or upload photo</strong>
-            <span>JPEG, PNG, or WebP</span>
-          </div>
-          <div v-if="extracting" class="extracting">
+            <UIcon name="i-lucide-search" />
+            Zoom
+          </UButton>
+          <div
+            v-if="extracting"
+            class="extracting"
+          >
             <UIcon name="i-lucide-loader-circle" class="spin" />
             Extracting details...
           </div>
-        </label>
+        </div>
+
+        <UModal
+          v-model:open="zoomOpen"
+          :ui="{ content: 'zoom-modal-content' }"
+          title="Receipt photo"
+        >
+          <template #body>
+            <img
+              v-if="previewUrl"
+              class="zoomed-photo"
+              :src="previewUrl"
+              alt="Enlarged receipt preview"
+            >
+          </template>
+        </UModal>
 
         <UForm :state="form" class="submit-form" @submit="submitReceipt">
           <UFormField label="Merchant" name="merchantName" required>
@@ -291,8 +331,14 @@ async function submitReceipt() {
   position: relative; display: block; height: 220px; overflow: hidden;
   border: 1px solid rgba(255,255,255,.14); background: #11151f; cursor: pointer;
 }
-.photo-picker input { position: absolute; inset: 0; width: 100%; height: 100%; opacity: 0; z-index: 3; }
-.photo-picker img { width: 100%; height: 100%; object-fit: contain; }
+.photo-input { display: block; width: 100%; height: 100%; cursor: pointer; }
+.photo-input input { position: absolute; inset: 0; width: 100%; height: 100%; opacity: 0; z-index: 3; }
+.photo-input img { width: 100%; height: 100%; object-fit: contain; }
+.photo-zoom-button {
+  position: absolute; right: 12px; top: 12px; z-index: 5;
+  min-height: 36px;
+}
+.zoomed-photo { display: block; width: 100%; max-height: 75vh; object-fit: contain; }
 .photo-placeholder { height: 100%; display: grid; place-content: center; text-align: center; gap: 6px; color: #aab1bf; }
 .photo-placeholder svg { width: 32px; height: 32px; margin: auto; color: #8caef3; }
 .photo-placeholder strong { color: #fff; }

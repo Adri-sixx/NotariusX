@@ -220,7 +220,7 @@ function parseReceiptDetails(value: unknown): ReceiptDetails {
   if (
     typeof merchantName !== 'string'
     || merchantName.trim().length === 0
-    || typeof receiptNumber !== 'string'
+    || (receiptNumber !== null && typeof receiptNumber !== 'string')
     || typeof transactionDate !== 'string'
     || !validDate
     || typeof transactionTime !== 'string'
@@ -239,7 +239,7 @@ function parseReceiptDetails(value: unknown): ReceiptDetails {
 
   return {
     merchant_name: merchantName.trim(),
-    receipt_number: receiptNumber.trim(),
+    receipt_number: receiptNumber === null ? '' : receiptNumber.trim(),
     transaction_date: transactionDate,
     transaction_time: transactionTime,
     total_amount: normalizedTotalAmount,
@@ -265,14 +265,14 @@ export async function parseReceiptWithOpenAi(
     messages: [
       {
         role: 'system',
-        content: 'Extract receipt details. Use ISO YYYY-MM-DD dates and uppercase three-letter currency codes. Return numeric amounts, not strings. For IDR, dots are thousands separators, not decimal separators: 14.900 means integer 14900, never 14.9. If an amount contains a comma, treat it as a decimal separator for IDR. Return tax_amount and tax_or_service as non-negative numbers or null/0 as appropriate.'
+        content: 'Extract receipt details. Use ISO YYYY-MM-DD dates and uppercase three-letter currency codes. Return numeric amounts, not strings. For IDR, dots are thousands separators, not decimal separators: 14.900 means integer 14900, never 14.9. If an amount contains a comma, treat it as a decimal separator for IDR. Return receipt_number as an empty string or null when no receipt/check/order number is printed. Do not confuse the transaction total with an empty tip or blank handwritten total line. When a restaurant receipt has a line such as "TOTAL: $_____" with no handwritten amount, use the already printed total amount immediately above or below that line (for example 42.07). Return tax_amount and tax_or_service as non-negative numbers or null/0 as appropriate.'
       },
       {
         role: 'user',
         content: [
           {
             type: 'text',
-            text: 'Parse this receipt photo.'
+            text: 'Parse this receipt photo. Extract the printed receipt/check number when present, otherwise return null or an empty string. For restaurant totals, if the handwritten "TOTAL: $_____" line is blank, use the printed total amount, not zero.'
           },
           {
             type: 'image_url',
@@ -293,7 +293,7 @@ export async function parseReceiptWithOpenAi(
         type: 'object',
         properties: {
           merchant_name: { type: 'string' },
-          receipt_number: { type: 'string' },
+          receipt_number: { type: ['string', 'null'] },
           transaction_date: {
             type: 'string',
             pattern: '^\\d{4}-\\d{2}-\\d{2}$'
