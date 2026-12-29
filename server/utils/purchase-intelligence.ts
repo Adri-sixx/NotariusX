@@ -59,6 +59,10 @@ function round(value: number) {
   return Math.round((value + Number.EPSILON) * 100) / 100
 }
 
+function textValue(value: unknown) {
+  return String(value ?? '').trim()
+}
+
 function frequencyMetrics(
   receipts: IntelligenceReceipt[],
   field: 'merchant_name' | 'category'
@@ -69,7 +73,7 @@ function frequencyMetrics(
     const rawName = field === 'merchant_name'
       ? receipt.merchant_name
       : receipt.category
-    const name = rawName?.trim() || 'Uncategorized'
+    const name = textValue(rawName) || 'Uncategorized'
     const current = frequencies.get(name) ?? { count: 0, totalAmount: 0 }
 
     frequencies.set(name, {
@@ -145,7 +149,7 @@ export function computePurchaseMetrics(receipts: IntelligenceReceipt[]): Purchas
   const taxTotals = new Map<string, number>()
 
   for (const receipt of receipts) {
-    const currency = receipt.currency_code?.trim().toUpperCase() || 'UNKNOWN'
+    const currency = textValue(receipt.currency_code).toUpperCase() || 'UNKNOWN'
     const amount = numberValue(receipt.total_amount)
     currencyTotals.set(currency, (currencyTotals.get(currency) ?? 0) + amount)
     taxTotals.set(
@@ -166,7 +170,7 @@ export function computePurchaseMetrics(receipts: IntelligenceReceipt[]): Purchas
 
   const statusFrequency = new Map<string, number>()
   for (const receipt of receipts) {
-    const status = receipt.status?.trim().toLowerCase() || 'pending'
+    const status = textValue(receipt.status).toLowerCase() || 'pending'
     statusFrequency.set(status, (statusFrequency.get(status) ?? 0) + 1)
   }
 
@@ -200,10 +204,10 @@ export function buildReceiptSummaries(receipts: IntelligenceReceipt[]) {
     receipt_number: receipt.receipt_number,
     total_amount: numberValue(receipt.total_amount),
     tax_amount: numberValue(receipt.tax_amount),
-    currency_code: receipt.currency_code?.trim().toUpperCase() || 'UNKNOWN',
-    category: receipt.category?.trim() || 'Uncategorized',
-    status: receipt.status?.trim().toLowerCase() || 'pending',
-    notes: receipt.notes?.trim() || ''
+    currency_code: textValue(receipt.currency_code).toUpperCase() || 'UNKNOWN',
+    category: textValue(receipt.category) || 'Uncategorized',
+    status: textValue(receipt.status).toLowerCase() || 'pending',
+    notes: textValue(receipt.notes)
   }))
 }
 

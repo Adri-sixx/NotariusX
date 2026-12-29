@@ -404,6 +404,22 @@ function closeModal() {
   photoRotation.value = 0
 }
 
+function normalizeEditAmount(value: unknown, currencyCode: unknown) {
+  const compact = String(value ?? '').trim().replace(/\s/g, '')
+  if (!compact) {
+    return NaN
+  }
+
+  let normalized = compact
+  if (String(currencyCode ?? '').trim().toUpperCase() === 'IDR') {
+    normalized = compact.includes(',')
+      ? compact.replace(/\./g, '').replace(',', '.')
+      : compact.replace(/\./g, '').replace(/,/g, '')
+  }
+
+  return Number(normalized)
+}
+
 function rotatePhoto() {
   photoRotation.value = (photoRotation.value + 90) % 360
 }
@@ -413,10 +429,15 @@ async function saveEdit() {
     return
   }
 
-  const totalAmount = Number(editForm.totalAmount)
-  const taxAmount = Number(editForm.taxAmount || 0)
+  const merchantName = String(editForm.merchantName ?? '').trim()
+  const receiptNumber = String(editForm.receiptNumber ?? '').trim()
+  const currencyCode = String(editForm.currencyCode ?? '').trim().toUpperCase()
+  const category = String(editForm.category ?? '').trim()
+  const notes = String(editForm.notes ?? '').trim()
+  const totalAmount = normalizeEditAmount(editForm.totalAmount, currencyCode)
+  const taxAmount = normalizeEditAmount(editForm.taxAmount || 0, currencyCode)
 
-  if (!editForm.merchantName.trim() || !editForm.category.trim()) {
+  if (!merchantName || !category) {
     modalError.value = 'Merchant name and category are required.'
     return
   }
@@ -426,7 +447,7 @@ async function saveEdit() {
     return
   }
 
-  if (!/^[A-Z]{3}$/.test(editForm.currencyCode.trim().toUpperCase())) {
+  if (!/^[A-Z]{3}$/.test(currencyCode)) {
     modalError.value = 'Currency must be a three-letter code.'
     return
   }
@@ -441,13 +462,13 @@ async function saveEdit() {
         method: 'PATCH',
         body: {
           workspace_id: workspace.value.id,
-          merchant_name: editForm.merchantName.trim(),
-          receipt_number: editForm.receiptNumber.trim() || null,
+          merchant_name: merchantName,
+          receipt_number: receiptNumber || null,
           total_amount: totalAmount,
           tax_amount: taxAmount,
-          currency_code: editForm.currencyCode.trim().toUpperCase(),
-          category: editForm.category.trim(),
-          notes: editForm.notes.trim() || null
+          currency_code: currencyCode,
+          category,
+          notes: notes || null
         }
       }
     )

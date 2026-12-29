@@ -113,6 +113,38 @@ function normalizeHint(value: string) {
   return value.trim().toLowerCase()
 }
 
+function normalizeExtractedAmount(value: unknown, currencyCode: unknown) {
+  if (typeof value === 'number') {
+    return Number.isFinite(value) && value >= 0 ? value : null
+  }
+
+  if (typeof value !== 'string') {
+    return null
+  }
+
+  const compact = value.trim().replace(/\s/g, '')
+  if (!compact) {
+    return null
+  }
+
+  let normalized = compact
+  if (String(currencyCode ?? '').trim().toUpperCase() === 'IDR') {
+    normalized = compact.includes(',')
+      ? compact.replace(/\./g, '').replace(',', '.')
+      : compact.replace(/\./g, '').replace(/,/g, '')
+  } else {
+    const commaIndex = compact.lastIndexOf(',')
+    const dotIndex = compact.lastIndexOf('.')
+    const separatorIndex = Math.max(commaIndex, dotIndex)
+    if (separatorIndex !== -1) {
+      normalized = `${compact.slice(0, separatorIndex).replace(/[,.]/g, '')}.${compact.slice(separatorIndex + 1).replace(/[,.]/g, '')}`
+    }
+  }
+
+  const amount = Number(normalized)
+  return Number.isFinite(amount) && amount >= 0 ? amount : null
+}
+
 export function arrayBufferToBase64(buffer: ArrayBuffer) {
   let binary = ''
   const bytes = new Uint8Array(buffer)
@@ -162,6 +194,14 @@ function parseReceiptDetails(value: unknown): ReceiptDetails {
   const taxOrService = value.tax_or_service
   const category = value.category
   const notes = value.notes
+  const normalizedCurrencyCode = typeof currencyCode === 'string'
+    ? currencyCode.trim().toUpperCase()
+    : ''
+  const normalizedTotalAmount = normalizeExtractedAmount(totalAmount, normalizedCurrencyCode)
+  const normalizedTaxAmount = taxAmount === null
+    ? null
+    : normalizeExtractedAmount(taxAmount, normalizedCurrencyCode)
+  const normalizedTaxOrService = normalizeExtractedAmount(taxOrService, normalizedCurrencyCode)
   const dateParts = typeof transactionDate === 'string'
     ? transactionDate.match(/^(\d{4})-(\d{2})-(\d{2})$/)
     : null
@@ -185,18 +225,11 @@ function parseReceiptDetails(value: unknown): ReceiptDetails {
     || !validDate
     || typeof transactionTime !== 'string'
     || !/^([01]\d|2[0-3]):[0-5]\d$/.test(transactionTime)
-    || typeof totalAmount !== 'number'
-    || !Number.isFinite(totalAmount)
-    || totalAmount < 0
-    || (
-      taxAmount !== null
-      && (typeof taxAmount !== 'number' || !Number.isFinite(taxAmount) || taxAmount < 0)
-    )
+    || normalizedTotalAmount === null
+    || (taxAmount !== null && normalizedTaxAmount === null)
     || typeof currencyCode !== 'string'
-    || !/^[A-Z]{3}$/.test(currencyCode)
-    || typeof taxOrService !== 'number'
-    || !Number.isFinite(taxOrService)
-    || taxOrService < 0
+    || !/^[A-Z]{3}$/.test(normalizedCurrencyCode)
+    || normalizedTaxOrService === null
     || typeof category !== 'string'
     || category.trim().length === 0
     || typeof notes !== 'string'
@@ -209,10 +242,10 @@ function parseReceiptDetails(value: unknown): ReceiptDetails {
     receipt_number: receiptNumber.trim(),
     transaction_date: transactionDate,
     transaction_time: transactionTime,
-    total_amount: totalAmount,
-    tax_amount: taxAmount ?? 0,
-    currency_code: currencyCode,
-    tax_or_service: taxOrService,
+    total_amount: normalizedTotalAmount,
+    tax_amount: normalizedTaxAmount ?? 0,
+    currency_code: normalizedCurrencyCode,
+    tax_or_service: normalizedTaxOrService,
     category: category.trim(),
     notes: notes.trim()
   }
@@ -232,7 +265,7 @@ export async function parseReceiptWithOpenAi(
     messages: [
       {
         role: 'system',
-        content: 'Extract receipt details. Use ISO YYYY-MM-DD dates, uppercase three-letter currency codes, and a numeric tax amount or null.'
+        content: 'Extract receipt details. Use ISO YYYY-MM-DD dates and uppercase three-letter currency codes. Return numeric amounts, not strings. For IDR, dots are thousands separators, not decimal separators: 14.900 means integer 14900, never 14.9. If an amount contains a comma, treat it as a decimal separator for IDR. Return tax_amount and tax_or_service as non-negative numbers or null/0 as appropriate.'
       },
       {
         role: 'user',

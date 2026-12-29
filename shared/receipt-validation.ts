@@ -1,13 +1,13 @@
 export type ReceiptSaveForm = {
-  merchantName: string
-  receiptNumber: string
-  transactionDate: string
-  transactionTime: string
-  totalAmount: string
-  taxOrService: string
-  currencyCode: string
-  category: string
-  notes: string
+  merchantName: unknown
+  receiptNumber: unknown
+  transactionDate: unknown
+  transactionTime: unknown
+  totalAmount: unknown
+  taxOrService: unknown
+  currencyCode: unknown
+  category: unknown
+  notes: unknown
 }
 
 export type ReceiptSavePayload = {
@@ -31,23 +31,37 @@ export class ReceiptValidationError extends Error {
   }
 }
 
-function normalizeDecimal(value: string, field: string) {
-  const trimmed = value.trim()
+function normalizeDecimal(value: unknown, field: string, currencyCode?: string) {
+  const trimmed = String(value ?? '').trim()
 
   if (!trimmed) {
     throw new ReceiptValidationError(`${field} is required.`)
   }
 
   const compact = trimmed.replace(/\s/g, '')
-  const commaIndex = compact.lastIndexOf(',')
-  const dotIndex = compact.lastIndexOf('.')
-  const separatorIndex = Math.max(commaIndex, dotIndex)
   let normalized = compact
 
-  if (separatorIndex !== -1) {
-    const integer = compact.slice(0, separatorIndex).replace(/[,.]/g, '')
-    const fraction = compact.slice(separatorIndex + 1).replace(/[,.]/g, '')
-    normalized = `${integer}.${fraction}`
+  if (currencyCode?.trim().toUpperCase() === 'IDR') {
+    if (compact.includes(',')) {
+      const commaIndex = compact.lastIndexOf(',')
+      const integer = compact.slice(0, commaIndex).replace(/[,.]/g, '')
+      const fraction = compact.slice(commaIndex + 1).replace(/[,.]/g, '')
+      normalized = fraction ? `${integer}.${fraction}` : integer
+    } else {
+      normalized = compact.replace(/\./g, '').replace(/,/g, '')
+    }
+  }
+
+  if (normalized === compact && currencyCode?.trim().toUpperCase() !== 'IDR') {
+    const commaIndex = compact.lastIndexOf(',')
+    const dotIndex = compact.lastIndexOf('.')
+    const separatorIndex = Math.max(commaIndex, dotIndex)
+
+    if (separatorIndex !== -1) {
+      const integer = compact.slice(0, separatorIndex).replace(/[,.]/g, '')
+      const fraction = compact.slice(separatorIndex + 1).replace(/[,.]/g, '')
+      normalized = `${integer}.${fraction}`
+    }
   }
 
   const amount = Number(normalized)
@@ -59,8 +73,8 @@ function normalizeDecimal(value: string, field: string) {
   return amount
 }
 
-function normalizeDate(value: string) {
-  const trimmed = value.trim()
+function normalizeDate(value: unknown) {
+  const trimmed = String(value ?? '').trim()
   const isoDate = trimmed.match(/^(\d{4})-(\d{2})-(\d{2})$/)
   const slashDate = trimmed.match(/^(\d{1,2})\/(\d{1,2})\/(\d{4})$/)
   const parts = isoDate
@@ -95,8 +109,8 @@ function normalizeDate(value: string) {
   return `${year}-${String(month).padStart(2, '0')}-${String(day).padStart(2, '0')}`
 }
 
-function normalizeTime(value: string) {
-  const trimmed = value.trim()
+function normalizeTime(value: unknown) {
+  const trimmed = String(value ?? '').trim()
 
   if (!trimmed) {
     return null
@@ -119,9 +133,9 @@ function normalizeTime(value: string) {
 }
 
 export function buildReceiptSavePayload(form: ReceiptSaveForm): ReceiptSavePayload {
-  const merchantName = form.merchantName.trim()
-  const category = form.category.trim()
-  const currencyCode = form.currencyCode.trim().toUpperCase()
+  const merchantName = String(form.merchantName ?? '').trim()
+  const category = String(form.category ?? '').trim()
+  const currencyCode = String(form.currencyCode ?? '').trim().toUpperCase()
 
   if (!merchantName) {
     throw new ReceiptValidationError('Merchant name is required.')
@@ -137,15 +151,15 @@ export function buildReceiptSavePayload(form: ReceiptSaveForm): ReceiptSavePaylo
 
   return {
     merchant_name: merchantName,
-    receipt_number: form.receiptNumber.trim() || null,
+    receipt_number: String(form.receiptNumber ?? '').trim() || null,
     transaction_date: normalizeDate(form.transactionDate),
     transaction_time: normalizeTime(form.transactionTime),
-    total_amount: normalizeDecimal(form.totalAmount, 'Total amount'),
-    tax_amount: form.taxOrService.trim()
-      ? normalizeDecimal(form.taxOrService, 'Tax or service')
+    total_amount: normalizeDecimal(form.totalAmount, 'Total amount', currencyCode),
+    tax_amount: String(form.taxOrService ?? '').trim()
+      ? normalizeDecimal(form.taxOrService, 'Tax or service', currencyCode)
       : 0,
     currency_code: currencyCode,
     category,
-    notes: form.notes.trim() || null
+    notes: String(form.notes ?? '').trim() || null
   }
 }
