@@ -15,6 +15,7 @@ export type TeamMemberDatabase = {
           phone_number: string | null
           role: string
           is_active: boolean
+          submit_token: string
           created_at: string
         }
         Insert: {
@@ -24,6 +25,7 @@ export type TeamMemberDatabase = {
           phone_number: string | null
           role: 'member'
           is_active: boolean
+          submit_token: string
           created_at?: string
         }
         Update: {
@@ -33,6 +35,7 @@ export type TeamMemberDatabase = {
           phone_number?: string | null
           role?: string
           is_active?: boolean
+          submit_token?: string
           created_at?: string
         }
         Relationships: []

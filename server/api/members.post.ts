@@ -70,9 +70,10 @@ export default defineEventHandler(async (event) => {
       name,
       phone_number: phoneNumber,
       role: 'member',
-      is_active: true
+      is_active: true,
+      submit_token: crypto.randomUUID().replaceAll('-', '')
     })
-    .select('id, workspace_id, name, phone_number, role, is_active, created_at')
+    .select('id, workspace_id, name, phone_number, role, is_active, submit_token, created_at')
     .single()
 
   if (insertError) {

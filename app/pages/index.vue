@@ -59,6 +59,7 @@ type DashboardDatabase = {
           phone_number: string | null
           role: string
           is_active: boolean
+          submit_token: string
           created_at: string
         }
         Insert: {
@@ -68,6 +69,7 @@ type DashboardDatabase = {
           phone_number: string | null
           role: string
           is_active: boolean
+          submit_token: string
           created_at?: string
         }
         Update: {
@@ -77,6 +79,7 @@ type DashboardDatabase = {
           phone_number?: string | null
           role?: string
           is_active?: boolean
+          submit_token?: string
           created_at?: string
         }
         Relationships: []
@@ -129,6 +132,7 @@ type Workspace = {
 type Receipt = Record<string, unknown> & {
   id?: string | number
   member_id?: string | null
+  submitted_by_member_id?: string | null
   merchant_name?: string
   transaction_date?: string
   total_amount?: number | string
@@ -160,6 +164,7 @@ type TeamMember = {
   phone_number: string | null
   role: string
   is_active: boolean
+  submit_token: string
   created_at: string
 }
 
@@ -182,6 +187,7 @@ const workspaceErrorDetail = ref('')
 const dashboardError = ref('')
 const memberError = ref('')
 const teamActionError = ref('')
+const teamActionNotice = ref('')
 const memberActionPendingId = ref<string | null>(null)
 const memberFormOpen = ref(false)
 const receiptFormOpen = ref(false)
@@ -571,7 +577,7 @@ async function loadWorkspaceActivity(workspaceId: string) {
   const [membersResult, receiptsResult] = await Promise.all([
     supabase
       .from('members')
-      .select('id, workspace_id, name, phone_number, role, is_active, created_at')
+      .select('id, workspace_id, name, phone_number, role, is_active, submit_token, created_at')
       .eq('workspace_id', workspaceId)
       .order('created_at', { ascending: false }),
     supabase
@@ -1250,6 +1256,49 @@ async function toggleMemberActive(member: TeamMember) {
   }
 }
 
+function submitLink(member: TeamMember) {
+  return `${window.location.origin}/submit/${member.submit_token}`
+}
+
+async function copySubmitLink(member: TeamMember) {
+  teamActionError.value = ''
+  teamActionNotice.value = ''
+
+  try {
+    await navigator.clipboard.writeText(submitLink(member))
+    teamActionNotice.value = `Submit link copied for ${member.name}.`
+  } catch {
+    teamActionError.value = 'Unable to copy the submit link. Please try again.'
+  }
+}
+
+async function resetSubmitLink(member: TeamMember) {
+  if (!workspace.value) {
+    return
+  }
+
+  memberActionPendingId.value = `${member.id}:reset`
+  teamActionError.value = ''
+  teamActionNotice.value = ''
+
+  try {
+    await $fetch<{ member: { submit_token: string } }>(`/api/members/${member.id}/reset-link`, {
+      method: 'POST',
+      body: {
+        workspace_id: workspace.value.id
+      }
+    })
+    await loadWorkspaceActivity(workspace.value.id)
+    teamActionNotice.value = `Submit link reset for ${member.name}. The old link is no longer valid.`
+  } catch (error) {
+    teamActionError.value = error instanceof Error
+      ? error.message
+      : 'Unable to reset the submit link. Please try again.'
+  } finally {
+    memberActionPendingId.value = null
+  }
+}
+
 async function deleteMember(memberId: string) {
   if (!workspace.value) {
     return
@@ -1338,11 +1387,12 @@ function receiptDate(receipt: Receipt) {
 }
 
 function receiptMemberName(receipt: Receipt) {
-  if (!receipt.member_id) {
+  const submittedById = receipt.submitted_by_member_id ?? receipt.member_id
+  if (!submittedById) {
     return 'Recorded by owner'
   }
 
-  return teamMembers.value.find(member => member.id === receipt.member_id)?.name ?? 'Member unavailable'
+  return teamMembers.value.find(member => member.id === submittedById)?.name ?? 'Member unavailable'
 }
 
 function receiptStatus(receipt: Receipt) {
@@ -1867,6 +1917,13 @@ onUnmounted(clearReceiptPreviewUrl)
           >
             {{ teamActionError }}
           </p>
+          <p
+            v-if="teamActionNotice"
+            class="notice"
+            role="status"
+          >
+            {{ teamActionNotice }}
+          </p>
 
           <div
             v-if="teamMembers.length"
@@ -1894,6 +1951,29 @@ onUnmounted(clearReceiptPreviewUrl)
                 {{ member.is_active ? 'ACTIVE' : 'INACTIVE' }}
               </span>
               <div class="member-actions">
+                <UButton
+                  type="button"
+                  color="neutral"
+                  variant="outline"
+                  class="member-action-button"
+                  :disabled="memberActionPendingId !== null"
+                  :aria-label="`Copy submit link for ${member.name}`"
+                  @click="copySubmitLink(member)"
+                >
+                  Copy Submit Link
+                </UButton>
+                <UButton
+                  type="button"
+                  color="neutral"
+                  variant="outline"
+                  class="member-action-button"
+                  :loading="memberActionPendingId === `${member.id}:reset`"
+                  :disabled="memberActionPendingId !== null"
+                  :aria-label="`Reset submit link for ${member.name}`"
+                  @click="resetSubmitLink(member)"
+                >
+                  Reset Link
+                </UButton>
                 <UButton
                   type="button"
                   color="neutral"
