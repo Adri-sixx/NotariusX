@@ -85,6 +85,9 @@ const pageError = ref('')
 const analyzeError = ref('')
 const dateFilter = ref('')
 const statusFilter = ref('all')
+const topbarRef = ref<HTMLElement | null>(null)
+
+useSmartNavbar(topbarRef)
 
 const categoryChartBars = computed(() => {
   const categories = previewAnalysis.value?.computed_metrics.category_frequency ?? []
@@ -345,7 +348,10 @@ onMounted(loadIntelligence)
 
 <template>
   <main class="intelligence-page">
-    <header class="topbar">
+    <header
+      ref="topbarRef"
+      class="topbar"
+    >
       <NuxtLink
         to="/"
         class="brand"
@@ -371,6 +377,7 @@ onMounted(loadIntelligence)
         <UButton
           color="neutral"
           variant="outline"
+          class="logout-button"
           @click="signOut"
         >
           Sign out
@@ -686,13 +693,12 @@ onMounted(loadIntelligence)
   position: sticky;
   z-index: 40;
   top: 0;
-  min-height: 72px;
   display: flex;
+  min-height: 76px;
   align-items: center;
   justify-content: space-between;
-  gap: 24px;
-  padding: 0 48px;
-  border-bottom: 1px solid rgba(255, 255, 255, 0.1);
+  padding: 0 clamp(22px, 5.2vw, 82px);
+  border-bottom: 1px solid rgba(255, 255, 255, 0.12);
   background: rgba(8, 10, 15, 0.88);
   backdrop-filter: blur(14px);
 }
@@ -700,11 +706,12 @@ onMounted(loadIntelligence)
 .brand {
   display: flex;
   align-items: center;
-  gap: 10px;
+  gap: 11px;
   color: #f5f7fb;
   text-decoration: none;
-  font-size: 16px;
-  font-weight: 700;
+  font-size: 13px;
+  font-weight: 800;
+  letter-spacing: -0.04em;
 }
 
 .brand-mark {
@@ -712,8 +719,10 @@ onMounted(loadIntelligence)
   height: 30px;
   display: grid;
   place-items: center;
-  border: 1px solid rgba(255, 255, 255, 0.18);
-  background: #121722;
+  border: 1px solid rgba(255, 255, 255, 0.2);
+  background: #10131b;
+  color: #dce8ff;
+  font-size: 14px;
 }
 
 .brand-accent {
@@ -723,7 +732,7 @@ onMounted(loadIntelligence)
 .topbar-right {
   display: flex;
   align-items: center;
-  gap: 18px;
+  gap: 22px;
 }
 
 .user-email,
@@ -731,6 +740,23 @@ onMounted(loadIntelligence)
   color: #9aa3b2;
   font-size: 12px;
   text-decoration: none;
+}
+
+.nav-link {
+  color: #aab1bf;
+  font-size: 10px;
+  font-weight: 650;
+  letter-spacing: 0;
+}
+
+.logout-button {
+  min-height: 36px;
+  border-radius: 0;
+  border-color: rgba(255, 255, 255, 0.16);
+  color: #f5f7fb;
+  font-size: 11px;
+  font-weight: 650;
+  letter-spacing: 0;
 }
 
 .nav-link-active,
@@ -742,6 +768,25 @@ onMounted(loadIntelligence)
   width: min(1440px, 100%);
   margin: 0 auto;
   padding: 48px;
+}
+
+@media (max-width: 480px) {
+  .topbar {
+    min-height: 66px;
+    padding: 0 18px;
+  }
+
+  .topbar-right {
+    gap: 10px;
+  }
+
+  .user-email {
+    display: none;
+  }
+
+  .page-content {
+    padding: 38px 18px;
+  }
 }
 
 .heading {

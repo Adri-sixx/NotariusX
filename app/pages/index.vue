@@ -174,6 +174,7 @@ const runtimeConfig = useRuntimeConfig()
 
 const loading = ref(true)
 const dashboardRoot = ref<HTMLElement | null>(null)
+const topbarRef = ref<HTMLElement | null>(null)
 const authSessionReady = ref(false)
 const submittingWorkspace = ref(false)
 const submittingMember = ref(false)
@@ -211,6 +212,7 @@ const receiptPreviewUrl = ref('')
 const receiptPhotoFile = ref<File | null>(null)
 
 const { refreshScrollReveal } = useScrollReveal(dashboardRoot)
+useSmartNavbar(topbarRef)
 
 watch(
   [loading, teamMembers, receipts],
@@ -1442,7 +1444,10 @@ onUnmounted(clearReceiptPreviewUrl)
     ref="dashboardRoot"
     class="dashboard"
   >
-    <header class="topbar">
+    <header
+      ref="topbarRef"
+      class="topbar"
+    >
       <NuxtLink
         to="/"
         class="brand"

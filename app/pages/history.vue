@@ -69,6 +69,9 @@ const syncFeedbackError = ref(false)
 const photoUrls = ref<Record<string, string>>({})
 const photoLoadError = ref('')
 const photoRotation = ref(0)
+const topbarRef = ref<HTMLElement | null>(null)
+
+useSmartNavbar(topbarRef)
 
 const editForm = reactive({
   merchantName: '',
@@ -499,7 +502,10 @@ onMounted(loadHistory)
 
 <template>
   <main class="history-page">
-    <header class="topbar">
+    <header
+      ref="topbarRef"
+      class="topbar"
+    >
       <NuxtLink
         to="/"
         class="brand"
