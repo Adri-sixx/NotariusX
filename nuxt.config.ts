@@ -3,7 +3,8 @@ export default defineNuxtConfig({
   modules: [
     '@nuxt/eslint',
     '@nuxt/ui',
-    '@nuxtjs/supabase'
+    '@nuxtjs/supabase',
+    'nuxt-charts'
   ],
 
   devtools: {
@@ -73,5 +74,10 @@ export default defineNuxtConfig({
         braceStyle: '1tbs'
       }
     }
+  },
+
+  nuxtCharts: {
+    global: true,
+    include: ['LineChart']
   }
 })

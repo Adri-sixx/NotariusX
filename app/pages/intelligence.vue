@@ -48,8 +48,23 @@ type Metrics = {
   currency_totals: Record<string, number>
   merchant_frequency: Array<{ name: string, count: number, total_amount: number }>
   category_frequency: Array<{ name: string, count: number, total_amount: number }>
+  price_series?: Array<{
+    period?: string
+    date?: string
+    label?: string
+    total_amount?: number | null
+    amount?: number | null
+    average_amount?: number | null
+    price?: number | null
+    receipt_count?: number | null
+  }> | null
   period_comparison: {
     available: boolean
+    periods: Array<{
+      period: string
+      total_amount: number
+      receipt_count: number
+    }>
     latest_period: string | null
     previous_period: string | null
     change_amount: number | null
@@ -231,6 +246,114 @@ const previewInsightBlocks = computed(() =>
     : []
 )
 
+type PriceChartPoint = {
+  period: string
+  totalAmount: number
+  averageAmount: number
+}
+
+const prefersReducedMotion = ref(true)
+const chartHeight = ref(220)
+
+const priceChartPoints = computed<PriceChartPoint[]>(() => {
+  if (!previewAnalysis.value) {
+    return []
+  }
+
+  const metrics = previewAnalysis.value.computed_metrics
+  const directSeries = metrics.price_series
+  const periodSeries = directSeries?.length
+    ? directSeries
+    : metrics.period_comparison.periods
+
+  if (!Array.isArray(periodSeries) || periodSeries.length < 2) {
+    return []
+  }
+
+  return periodSeries
+    .map((point) => {
+      const period = 'period' in point
+        ? point.period
+        : ('date' in point ? point.date : ('label' in point ? point.label : null))
+      const totalAmount = 'total_amount' in point
+        ? (point.total_amount ?? ('amount' in point ? point.amount : null))
+        : ('amount' in point ? point.amount : null)
+      const receiptCount = 'receipt_count' in point ? point.receipt_count : null
+      const averageAmount = 'average_amount' in point
+        ? point.average_amount
+        : ('price' in point
+            ? point.price
+            : (totalAmount !== null && totalAmount !== undefined && receiptCount
+                ? totalAmount / receiptCount
+                : null))
+
+      if (!period || totalAmount === null || totalAmount === undefined || !Number.isFinite(totalAmount)
+        || averageAmount === null || averageAmount === undefined || !Number.isFinite(averageAmount)) {
+        return null
+      }
+
+      return {
+        period,
+        totalAmount,
+        averageAmount
+      }
+    })
+    .filter((point): point is PriceChartPoint => point !== null)
+})
+
+const priceChartCurrency = computed(() => {
+  const currency = previewAnalysis.value?.computed_metrics.currency
+  return currency && /^[A-Z]{3}$/.test(currency) ? currency : null
+})
+
+const canRenderPriceChart = computed(() =>
+  Boolean(
+    previewAnalysis.value?.computed_metrics.period_comparison.available
+    && priceChartCurrency.value
+    && priceChartPoints.value.length >= 2
+  )
+)
+
+const priceChartData = computed(() =>
+  priceChartPoints.value.map(point => ({
+    period: formatChartPeriod(point.period),
+    totalAmount: point.totalAmount,
+    averageAmount: point.averageAmount
+  }))
+)
+
+const priceChartCategories = {
+  totalAmount: { name: 'Total amount', color: '#789bf1' },
+  averageAmount: { name: 'Average amount', color: '#75edae' }
+}
+
+const priceChartDuration = computed(() => prefersReducedMotion.value ? 0 : 700)
+
+function formatChartPeriod(value: string) {
+  if (/^\d{4}-\d{2}$/.test(value)) {
+    const [year, month] = value.split('-')
+    const date = new Date(Number(year), Number(month) - 1, 1)
+    return new Intl.DateTimeFormat('en-US', {
+      month: 'short',
+      year: '2-digit'
+    }).format(date)
+  }
+
+  return value
+}
+
+function formatChartAmount(amount: number) {
+  return formatMetricAmount(amount, priceChartCurrency.value)
+}
+
+function updateChartHeight() {
+  chartHeight.value = window.innerWidth < 640
+    ? 220
+    : window.innerWidth < 1024
+      ? 260
+      : 300
+}
+
 function setQuickPrompt(value: string) {
   prompt.value = value
 }
@@ -343,7 +466,24 @@ async function signOut() {
   await navigateTo('/login')
 }
 
-onMounted(loadIntelligence)
+onMounted(() => {
+  void loadIntelligence()
+
+  const motionMedia = window.matchMedia('(prefers-reduced-motion: reduce)')
+  const onMotionChange = (event: MediaQueryListEvent) => {
+    prefersReducedMotion.value = event.matches
+  }
+  prefersReducedMotion.value = motionMedia.matches
+  motionMedia.addEventListener('change', onMotionChange)
+
+  updateChartHeight()
+  window.addEventListener('resize', updateChartHeight)
+
+  onBeforeUnmount(() => {
+    motionMedia.removeEventListener('change', onMotionChange)
+    window.removeEventListener('resize', updateChartHeight)
+  })
+})
 </script>
 
 <template>
@@ -552,6 +692,47 @@ onMounted(loadIntelligence)
           </div>
 
           <template v-else>
+            <section
+              class="price-chart"
+              aria-label="Price comparison chart"
+            >
+              <div class="price-chart-heading">
+                <h3>Period comparison</h3>
+                <span v-if="priceChartCurrency">
+                  {{ priceChartCurrency }}
+                </span>
+              </div>
+
+              <LineChart
+                v-if="canRenderPriceChart"
+                :data="priceChartData"
+                index="period"
+                :height="chartHeight"
+                :initial-width="640"
+                :categories="priceChartCategories"
+                :curve-type="CurveType.Linear"
+                :legend-position="LegendPosition.TopRight"
+                :hide-legend="false"
+                :y-grid-line="true"
+                :x-num-ticks="4"
+                :y-num-ticks="4"
+                :y-formatter="formatChartAmount"
+                :duration="priceChartDuration"
+              />
+              <div
+                v-else
+                class="price-chart-empty"
+                role="status"
+              >
+                <template v-if="!priceChartCurrency">
+                  Price comparison is unavailable because the receipts use mixed or missing currencies.
+                </template>
+                <template v-else>
+                  At least 2 comparable periods are required to display a price trend.
+                </template>
+              </div>
+            </section>
+
             <div class="metrics-grid">
               <article>
                 <span>Total amount</span>
@@ -967,6 +1148,44 @@ onMounted(loadIntelligence)
   grid-template-columns: repeat(4, 1fr);
   gap: 8px;
   margin-bottom: 20px;
+}
+
+.price-chart {
+  margin-bottom: 20px;
+  padding: 16px;
+  border: 1px solid rgba(255, 255, 255, 0.1);
+  background: rgba(255, 255, 255, 0.025);
+}
+
+.price-chart-heading {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  margin-bottom: 8px;
+}
+
+.price-chart-heading h3 {
+  margin: 0;
+  color: #f5f7fb;
+  font-size: 12px;
+}
+
+.price-chart-heading span {
+  color: #9aa3b2;
+  font-size: 10px;
+  font-weight: 700;
+  letter-spacing: 0.08em;
+}
+
+.price-chart-empty {
+  display: grid;
+  min-height: 220px;
+  place-items: center;
+  border: 1px dashed rgba(255, 255, 255, 0.12);
+  color: #9aa3b2;
+  font-size: 11px;
+  text-align: center;
 }
 
 .metrics-grid article {
