@@ -35,19 +35,21 @@ export function useScrollReveal(rootRef: Ref<HTMLElement | null>) {
       })
 
       media.add('(prefers-reduced-motion: no-preference)', () => {
-        targets.forEach((trigger) => {
+        targets.forEach((trigger, index) => {
           gsap.fromTo(
             trigger,
-            { opacity: 0, y: 24 },
+            { opacity: 0, y: 28 },
             {
               opacity: 1,
               y: 0,
-              duration: 0.55,
-              stagger: 0.06,
+              duration: 0.65,
+              stagger: 0.08,
+              delay: index * 0.08,
+              overwrite: 'auto',
               clearProps: 'transform,opacity',
               scrollTrigger: {
                 trigger,
-                start: 'top 90%',
+                start: 'top 92%',
                 once: true
               }
             }

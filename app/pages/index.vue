@@ -216,7 +216,7 @@ const {
 } = useScrollReveal(dashboardRoot)
 
 watch(
-  [teamMembers, receipts],
+  [loading, teamMembers, receipts],
   async () => {
     await nextTick()
     initScrollReveal()

@@ -156,7 +156,7 @@ const filteredReceipts = computed(() => receipts.value.filter((receipt) => {
 }))
 
 watch(
-  filteredReceipts,
+  [loading, filteredReceipts],
   async () => {
     await nextTick()
     initScrollReveal()
