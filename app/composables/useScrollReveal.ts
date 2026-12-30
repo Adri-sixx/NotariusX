@@ -42,9 +42,9 @@ export function useScrollReveal(rootRef: Ref<HTMLElement | null>) {
             {
               opacity: 1,
               y: 0,
-              duration: 0.65,
-              stagger: 0.08,
-              delay: index * 0.08,
+              duration: 0.6,
+              delay: index * 0.06,
+              ease: 'power2.out',
               overwrite: 'auto',
               clearProps: 'transform,opacity',
               scrollTrigger: {
