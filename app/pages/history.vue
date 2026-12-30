@@ -156,12 +156,8 @@ const filteredReceipts = computed(() => receipts.value.filter((receipt) => {
 }))
 
 watch(
-  [loading, filteredReceipts],
-  async ([isLoading]) => {
-    if (isLoading) {
-      return
-    }
-
+  filteredReceipts,
+  async () => {
     await nextTick()
     initScrollReveal()
     await refreshScrollTrigger()
@@ -314,6 +310,9 @@ async function loadHistory() {
       : 'Unable to load receipt history.'
   } finally {
     loading.value = false
+    await nextTick()
+    initScrollReveal()
+    await refreshScrollTrigger()
   }
 }
 

@@ -216,12 +216,8 @@ const {
 } = useScrollReveal(dashboardRoot)
 
 watch(
-  [loading, teamMembers, receipts],
-  async ([isLoading]) => {
-    if (isLoading) {
-      return
-    }
-
+  [teamMembers, receipts],
+  async () => {
     await nextTick()
     initScrollReveal()
     await refreshScrollTrigger()
@@ -549,6 +545,9 @@ async function loadWorkspace(userId: string) {
     console.error('[Workspace] Failed to load workspace data.', details)
   } finally {
     loading.value = false
+    await nextTick()
+    initScrollReveal()
+    await refreshScrollTrigger()
   }
 }
 
