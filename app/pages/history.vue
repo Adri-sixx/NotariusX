@@ -472,6 +472,11 @@ async function saveEdit() {
     return
   }
 
+  if (notes.length > 2000) {
+    modalError.value = 'Notes must be 2000 characters or fewer.'
+    return
+  }
+
   saving.value = true
   modalError.value = ''
 
@@ -891,7 +896,14 @@ onMounted(loadHistory)
                 v-model="editForm.notes"
                 :readonly="modalMode === 'preview'"
                 rows="3"
+                maxlength="2000"
               />
+              <small
+                v-if="modalMode === 'edit'"
+                class="notes-count"
+              >
+                {{ editForm.notes.length }} / 2000
+              </small>
             </label>
 
             <p
@@ -939,12 +951,17 @@ onMounted(loadHistory)
 }
 
 .topbar {
+  position: sticky;
+  z-index: 40;
+  top: 0;
   display: flex;
   min-height: 76px;
   align-items: center;
   justify-content: space-between;
   padding: 0 clamp(22px, 5.2vw, 82px);
-  border-bottom: 1px solid rgba(255, 255, 255, 0.09);
+  border-bottom: 1px solid rgba(255, 255, 255, 0.12);
+  background: rgba(8, 10, 15, 0.88);
+  backdrop-filter: blur(14px);
 }
 
 .brand,
@@ -1393,6 +1410,15 @@ onMounted(loadHistory)
 .receipt-fields textarea {
   min-height: 82px;
   resize: vertical;
+}
+
+.notes-count {
+  display: block;
+  margin-top: 6px;
+  color: #9299a8;
+  font-size: 10px;
+  text-align: right;
+  letter-spacing: 0;
 }
 
 .receipt-fields input[readonly],

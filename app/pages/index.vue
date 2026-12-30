@@ -2386,12 +2386,17 @@ onUnmounted(clearReceiptPreviewUrl)
 }
 
 .topbar {
+  position: sticky;
+  z-index: 40;
+  top: 0;
   display: flex;
   min-height: 76px;
   align-items: center;
   justify-content: space-between;
   padding: 0 clamp(22px, 5.2vw, 82px);
-  border-bottom: 1px solid rgba(255, 255, 255, 0.09);
+  border-bottom: 1px solid rgba(255, 255, 255, 0.12);
+  background: rgba(8, 10, 15, 0.88);
+  backdrop-filter: blur(14px);
 }
 
 .brand {

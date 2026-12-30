@@ -86,6 +86,22 @@ const analyzeError = ref('')
 const dateFilter = ref('')
 const statusFilter = ref('all')
 
+const categoryChartBars = computed(() => {
+  const categories = previewAnalysis.value?.computed_metrics.category_frequency ?? []
+  const bars = categories
+    .slice()
+    .sort((left, right) => right.total_amount - left.total_amount)
+    .slice(0, 5)
+  const maxAmount = Math.max(...bars.map(bar => bar.total_amount), 1)
+
+  return bars.map(bar => ({
+    name: bar.name,
+    count: bar.count,
+    amount: bar.total_amount,
+    width: `${Math.max((bar.total_amount / maxAmount) * 100, 4)}%`
+  }))
+})
+
 const quickPrompts = [
   'Total pengeluaran',
   'Item/merchant paling sering',
@@ -563,6 +579,36 @@ onMounted(loadIntelligence)
               </article>
             </div>
 
+            <section
+              v-if="categoryChartBars.length"
+              class="category-chart"
+              aria-label="Top spending categories"
+            >
+              <h3>Top categories</h3>
+              <div
+                v-for="bar in categoryChartBars"
+                :key="bar.name"
+                class="category-bar"
+              >
+                <div class="category-bar-label">
+                  <span>{{ bar.name }}</span>
+                  <strong>
+                    {{ formatMetricAmount(
+                      bar.amount,
+                      previewAnalysis.computed_metrics.currency
+                    ) }}
+                  </strong>
+                </div>
+                <div
+                  class="category-bar-track"
+                  role="img"
+                  :aria-label="`${bar.name}: ${bar.count} receipts, ${formatMetricAmount(bar.amount, previewAnalysis.computed_metrics.currency)}`"
+                >
+                  <span :style="{ width: bar.width }" />
+                </div>
+              </div>
+            </section>
+
             <div class="insight">
               <h3>AI insight</h3>
               <template
@@ -637,6 +683,9 @@ onMounted(loadIntelligence)
 }
 
 .topbar {
+  position: sticky;
+  z-index: 40;
+  top: 0;
   min-height: 72px;
   display: flex;
   align-items: center;
@@ -644,6 +693,8 @@ onMounted(loadIntelligence)
   gap: 24px;
   padding: 0 48px;
   border-bottom: 1px solid rgba(255, 255, 255, 0.1);
+  background: rgba(8, 10, 15, 0.88);
+  backdrop-filter: blur(14px);
 }
 
 .brand {
@@ -893,6 +944,50 @@ onMounted(loadIntelligence)
 
 .metrics-grid strong {
   font-size: 16px;
+}
+
+.category-chart {
+  display: grid;
+  gap: 12px;
+  margin-top: 18px;
+  padding: 16px;
+  border: 1px solid rgba(255, 255, 255, 0.1);
+  background: rgba(255, 255, 255, 0.025);
+}
+
+.category-chart h3 {
+  margin: 0 0 2px;
+  font-size: 12px;
+}
+
+.category-bar {
+  display: grid;
+  gap: 7px;
+}
+
+.category-bar-label {
+  display: flex;
+  justify-content: space-between;
+  gap: 12px;
+  color: #aeb5c2;
+  font-size: 11px;
+}
+
+.category-bar-label strong {
+  color: #dfe7f7;
+  font-size: 11px;
+}
+
+.category-bar-track {
+  height: 7px;
+  overflow: hidden;
+  background: rgba(255, 255, 255, 0.08);
+}
+
+.category-bar-track span {
+  display: block;
+  height: 100%;
+  background: #789bf1;
 }
 
 .insight,
