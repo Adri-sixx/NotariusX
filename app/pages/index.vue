@@ -173,6 +173,7 @@ const user = useSupabaseUser()
 const runtimeConfig = useRuntimeConfig()
 
 const loading = ref(true)
+const dashboardRoot = ref<HTMLElement | null>(null)
 const authSessionReady = ref(false)
 const submittingWorkspace = ref(false)
 const submittingMember = ref(false)
@@ -208,6 +209,25 @@ const checkingMidtransConfig = ref(false)
 const receiptFileInput = ref<HTMLInputElement | null>(null)
 const receiptPreviewUrl = ref('')
 const receiptPhotoFile = ref<File | null>(null)
+
+const {
+  initScrollReveal,
+  refreshScrollTrigger
+} = useScrollReveal(dashboardRoot)
+
+watch(
+  [loading, teamMembers, receipts],
+  async ([isLoading]) => {
+    if (isLoading) {
+      return
+    }
+
+    await nextTick()
+    initScrollReveal()
+    await refreshScrollTrigger()
+  },
+  { deep: true }
+)
 const receiptId = ref('')
 const openingReceiptFileId = ref<string | null>(null)
 
@@ -1421,7 +1441,10 @@ onUnmounted(clearReceiptPreviewUrl)
 </script>
 
 <template>
-  <main class="dashboard">
+  <main
+    ref="dashboardRoot"
+    class="dashboard"
+  >
     <header class="topbar">
       <NuxtLink
         to="/"
@@ -1564,6 +1587,7 @@ onUnmounted(clearReceiptPreviewUrl)
       <template v-else>
         <section
           class="overview-grid"
+          data-scroll-reveal
           aria-label="Workspace overview"
         >
           <div class="business-panel">
@@ -1896,6 +1920,7 @@ onUnmounted(clearReceiptPreviewUrl)
 
         <section
           class="team-panel"
+          data-scroll-reveal
           aria-labelledby="team-title"
         >
           <div class="section-heading">
@@ -1933,6 +1958,7 @@ onUnmounted(clearReceiptPreviewUrl)
               v-for="member in teamMembers"
               :key="member.id"
               class="team-row"
+              data-scroll-reveal
             >
               <div class="member-identity">
                 <span class="member-initial">{{ member.name.charAt(0).toUpperCase() }}</span>
@@ -2016,6 +2042,7 @@ onUnmounted(clearReceiptPreviewUrl)
 
         <section
           class="activity-panel"
+          data-scroll-reveal
           aria-labelledby="activity-title"
         >
           <div class="section-heading">
@@ -2245,6 +2272,7 @@ onUnmounted(clearReceiptPreviewUrl)
               v-for="(receipt, index) in receipts"
               :key="String(receipt.id ?? receipt.receipt_number ?? index)"
               class="receipt-row"
+              data-scroll-reveal
             >
               <span class="receipt-number">{{ String(index + 1).padStart(2, '0') }}</span>
               <div class="receipt-main">
@@ -2350,6 +2378,7 @@ onUnmounted(clearReceiptPreviewUrl)
 <style scoped>
 .dashboard {
   min-height: 100vh;
+  overflow-x: clip;
   background: #080a0f;
   color: #f5f7fb;
   font-family: Inter, "Helvetica Neue", Arial, sans-serif;

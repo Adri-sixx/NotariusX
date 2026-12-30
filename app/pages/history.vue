@@ -70,6 +70,12 @@ const photoUrls = ref<Record<string, string>>({})
 const photoLoadError = ref('')
 const photoRotation = ref(0)
 
+const historyRoot = ref<HTMLElement | null>(null)
+const {
+  initScrollReveal,
+  refreshScrollTrigger
+} = useScrollReveal(historyRoot)
+
 const editForm = reactive({
   merchantName: '',
   receiptNumber: '',
@@ -148,6 +154,20 @@ const filteredReceipts = computed(() => receipts.value.filter((receipt) => {
 
   return matchesDate && matchesStatus
 }))
+
+watch(
+  [loading, filteredReceipts],
+  async ([isLoading]) => {
+    if (isLoading) {
+      return
+    }
+
+    await nextTick()
+    initScrollReveal()
+    await refreshScrollTrigger()
+  },
+  { deep: true }
+)
 
 function formatDate(value: string) {
   const date = value.length === 10
@@ -493,7 +513,10 @@ onMounted(loadHistory)
 </script>
 
 <template>
-  <main class="history-page">
+  <main
+    ref="historyRoot"
+    class="history-page"
+  >
     <header class="topbar">
       <NuxtLink
         to="/"
@@ -534,7 +557,10 @@ onMounted(loadHistory)
     </header>
 
     <div class="history-content">
-      <section class="page-heading">
+      <section
+        class="page-heading"
+        data-scroll-reveal
+      >
         <div>
           <p class="eyebrow">
             WORKSPACE / HISTORY
@@ -549,6 +575,7 @@ onMounted(loadHistory)
 
       <section
         class="filters"
+        data-scroll-reveal
         aria-label="Receipt filters"
       >
         <label>
@@ -617,6 +644,7 @@ onMounted(loadHistory)
           v-for="receipt in filteredReceipts"
           :key="receipt.id"
           class="receipt-card"
+          data-scroll-reveal
         >
           <div class="card-topline">
             <span :class="['status', `status-${receiptStatus(receipt)}`]">
@@ -903,6 +931,7 @@ onMounted(loadHistory)
 <style scoped>
 .history-page {
   min-height: 100vh;
+  overflow-x: clip;
   background: #080a0f;
   color: #f5f7fb;
   font-family: Inter, "Helvetica Neue", Arial, sans-serif;
