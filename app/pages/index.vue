@@ -210,20 +210,21 @@ const receiptFileInput = ref<HTMLInputElement | null>(null)
 const receiptPreviewUrl = ref('')
 const receiptPhotoFile = ref<File | null>(null)
 
-const {
-  initScrollReveal,
-  refreshScrollTrigger
-} = useScrollReveal(dashboardRoot)
+const { refreshScrollReveal } = useScrollReveal(dashboardRoot)
 
 watch(
   [loading, teamMembers, receipts],
   async () => {
+    if (loading.value) {
+      return
+    }
+
     await nextTick()
-    initScrollReveal()
-    await refreshScrollTrigger()
+    await refreshScrollReveal()
   },
   { deep: true }
 )
+
 const receiptId = ref('')
 const openingReceiptFileId = ref<string | null>(null)
 
@@ -545,9 +546,6 @@ async function loadWorkspace(userId: string) {
     console.error('[Workspace] Failed to load workspace data.', details)
   } finally {
     loading.value = false
-    await nextTick()
-    initScrollReveal()
-    await refreshScrollTrigger()
   }
 }
 
@@ -1588,7 +1586,11 @@ onUnmounted(clearReceiptPreviewUrl)
           class="overview-grid"
           aria-label="Workspace overview"
         >
-          <div class="business-panel">
+          <div
+            class="business-panel scroll-reveal"
+            data-scroll-reveal
+            :class="{ 'is-scroll-visible': !loading }"
+          >
             <div class="panel-topline">
               <span class="eyebrow">ACTIVE WORKSPACE</span>
               <span class="workspace-index">01 / NX</span>
@@ -1603,7 +1605,11 @@ onUnmounted(clearReceiptPreviewUrl)
             </div>
           </div>
 
-          <div class="metric-card subscription-card">
+          <div
+            class="metric-card subscription-card scroll-reveal"
+            data-scroll-reveal
+            :class="{ 'is-scroll-visible': !loading }"
+          >
             <div class="metric-topline">
               <span class="eyebrow">SUBSCRIPTION</span>
               <UIcon name="i-lucide-arrow-up-right" />
@@ -1628,7 +1634,11 @@ onUnmounted(clearReceiptPreviewUrl)
             </UButton>
           </div>
 
-          <div class="metric-card members-card">
+          <div
+            class="metric-card members-card scroll-reveal"
+            data-scroll-reveal
+            :class="{ 'is-scroll-visible': !loading }"
+          >
             <div class="metric-topline">
               <span class="eyebrow">ACTIVE MEMBERS</span>
               <UIcon name="i-lucide-users-round" />
@@ -1641,7 +1651,11 @@ onUnmounted(clearReceiptPreviewUrl)
             </p>
           </div>
 
-          <div class="action-card">
+          <div
+            class="action-card scroll-reveal"
+            data-scroll-reveal
+            :class="{ 'is-scroll-visible': !loading }"
+          >
             <p class="eyebrow">
               YOUR TEAM
             </p>
@@ -1917,7 +1931,7 @@ onUnmounted(clearReceiptPreviewUrl)
         </section>
 
         <section
-          class="team-panel"
+          class="team-panel scroll-reveal"
           data-scroll-reveal
           aria-labelledby="team-title"
         >
@@ -1955,7 +1969,7 @@ onUnmounted(clearReceiptPreviewUrl)
             <article
               v-for="member in teamMembers"
               :key="member.id"
-              class="team-row"
+              class="team-row scroll-reveal"
               data-scroll-reveal
             >
               <div class="member-identity">
@@ -2039,7 +2053,7 @@ onUnmounted(clearReceiptPreviewUrl)
         </section>
 
         <section
-          class="activity-panel"
+          class="activity-panel scroll-reveal"
           data-scroll-reveal
           aria-labelledby="activity-title"
         >
@@ -2267,12 +2281,12 @@ onUnmounted(clearReceiptPreviewUrl)
             class="receipt-list"
           >
             <article
-              v-for="(receipt, index) in receipts"
-              :key="String(receipt.id ?? receipt.receipt_number ?? index)"
-              class="receipt-row"
+              v-for="(receipt, receiptIndex) in receipts"
+              :key="String(receipt.id ?? receipt.receipt_number ?? receiptIndex)"
+              class="receipt-row scroll-reveal"
               data-scroll-reveal
             >
-              <span class="receipt-number">{{ String(index + 1).padStart(2, '0') }}</span>
+              <span class="receipt-number">{{ String(receiptIndex + 1).padStart(2, '0') }}</span>
               <div class="receipt-main">
                 <h3>{{ receipt.merchant_name || 'Unnamed merchant' }}</h3>
                 <p class="receipt-details">
@@ -3107,6 +3121,27 @@ onUnmounted(clearReceiptPreviewUrl)
 
 .member-form-submit .notice {
   margin: 0;
+}
+
+.scroll-reveal {
+  opacity: 0;
+  transform: translateY(16px);
+  transition:
+    opacity 450ms ease-out var(--scroll-reveal-delay, 0ms),
+    transform 450ms ease-out var(--scroll-reveal-delay, 0ms);
+}
+
+.scroll-reveal.is-scroll-visible {
+  opacity: 1;
+  transform: translateY(0);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .scroll-reveal {
+    opacity: 1;
+    transform: none;
+    transition: none;
+  }
 }
 
 .team-panel {
