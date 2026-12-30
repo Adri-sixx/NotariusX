@@ -18,28 +18,21 @@ declare global {
   }
 }
 
-let scrollTriggerRegistered = false
-
 export default defineNuxtPlugin(() => {
-  if (!scrollTriggerRegistered) {
-    gsap.registerPlugin(ScrollTrigger)
-    scrollTriggerRegistered = true
-  }
+  gsap.registerPlugin(ScrollTrigger)
 
-  if (import.meta.dev) {
-    window.__nxScrollTriggers = () => ScrollTrigger.getAll().length
-    window.__nxScrollRevealDebug = () => ({
-      reducedMotion: window.matchMedia('(prefers-reduced-motion: reduce)').matches,
-      triggerCount: ScrollTrigger.getAll().length,
-      triggers: ScrollTrigger.getAll().map(trigger => ({
-        start: trigger.start,
-        end: trigger.end,
-        progress: trigger.progress,
-        isActive: trigger.isActive,
-        varsTrigger: trigger.vars.trigger
-      }))
-    })
-  }
+  window.__nxScrollTriggers = () => ScrollTrigger.getAll().length
+  window.__nxScrollRevealDebug = () => ({
+    reducedMotion: window.matchMedia('(prefers-reduced-motion: reduce)').matches,
+    triggerCount: ScrollTrigger.getAll().length,
+    triggers: ScrollTrigger.getAll().map(trigger => ({
+      start: trigger.start,
+      end: trigger.end,
+      progress: trigger.progress,
+      isActive: trigger.isActive,
+      varsTrigger: trigger.vars.trigger
+    }))
+  })
 
   return {
     provide: {

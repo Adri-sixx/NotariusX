@@ -1586,7 +1586,6 @@ onUnmounted(clearReceiptPreviewUrl)
       <template v-else>
         <section
           class="overview-grid"
-          data-scroll-reveal
           aria-label="Workspace overview"
         >
           <div class="business-panel">

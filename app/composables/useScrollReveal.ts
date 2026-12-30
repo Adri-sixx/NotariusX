@@ -75,6 +75,11 @@ export function useScrollReveal(rootRef: Ref<HTMLElement | null>) {
     context = null
   }
 
+  onMounted(async () => {
+    await nextTick()
+    initScrollReveal()
+  })
+
   onBeforeUnmount(revertScrollReveal)
 
   return {
