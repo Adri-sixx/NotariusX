@@ -4,6 +4,7 @@
   "type": "module",
   "scripts": {
     "build": "nuxt build",
+    "deploy": "pnpm build && pnpm exec wrangler deploy --config .output/server/wrangler.json",
     "dev": "nuxt dev",
     "preview": "nuxt preview",
     "postinstall": "nuxt prepare",
@@ -24,6 +25,7 @@
     "eslint": "^10.16.0",
     "eslint-plugin-better-tailwindcss": "^4.11.0",
     "typescript": "^6.0.3",
+    "wrangler": "^4.177.0",
     "vue-tsc": "^3.3.14"
   },
   "packageManager": "pnpm@12.23.0"

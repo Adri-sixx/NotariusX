@@ -86,7 +86,22 @@ An optional `caption` field can select a workspace with
 exactly one workspace exists. The endpoint parses the image with OpenAI and
 writes the receipt and monthly usage update directly to Supabase.
 
-Check out the [deployment documentation](https://nuxt.com/docs/getting-started/deployment) for more information.
+## Cloudflare Workers deployment
+
+This project uses the Nuxt Nitro `cloudflare_module` preset. A production build
+generates `.output/server/wrangler.json`.
+
+Configure Cloudflare Workers Builds with:
+
+- **Build command:** `pnpm build`
+- **Deploy command:** `pnpm deploy`
+
+`pnpm deploy` builds the application first and deploys the generated
+`.output/server/wrangler.json` explicitly. Do not set a deploy command that
+only runs `npx wrangler deploy` in the dashboard; that can reuse a stale
+`.wrangler/deploy/config.json` from a previous deployment.
+
+The generated `.output` directory and local `.wrangler` state are ignored by Git.
 
 ## Renovate integration
 
