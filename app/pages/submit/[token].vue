@@ -23,14 +23,27 @@ const captureInputRef = ref<HTMLInputElement | null>(null)
 const galleryInputRef = ref<HTMLInputElement | null>(null)
 const receiptUrl = ref('')
 const scanConfidence = ref<number | null>(null)
+const webcamOpen = ref(false)
+const videoRef = ref<HTMLVideoElement | null>(null)
+const isMobile = ref(false)
+let webcamStream: MediaStream | null = null
 let lastScanFile: File | null = null
 const { compressImage, validateFile } = useReceiptScanner()
+
+function getLocalTime() {
+  const now = new Date()
+  return `${String(now.getHours()).padStart(2, '0')}:${String(now.getMinutes()).padStart(2, '0')}`
+}
+
+function resetLocalTime() {
+  form.transactionTime = getLocalTime()
+}
 
 const form = reactive({
   merchantName: '',
   receiptNumber: '',
   transactionDate: '',
-  transactionTime: '',
+  transactionTime: getLocalTime(),
   totalAmount: '',
   taxOrService: '0',
   currencyCode: 'USD',
@@ -46,6 +59,8 @@ useHead({
 })
 
 onMounted(async () => {
+  isMobile.value = window.matchMedia('(max-width: 767px)').matches
+  resetLocalTime()
   try {
     access.value = await $fetch<SubmitAccess>(`/api/submit/${encodeURIComponent(token)}`)
   } catch (error) {
@@ -61,6 +76,7 @@ onBeforeUnmount(() => {
   if (previewUrl.value) {
     URL.revokeObjectURL(previewUrl.value)
   }
+  stopWebcam()
 })
 
 async function handlePhotoChange(event: Event) {
@@ -110,11 +126,20 @@ async function processPhotoFile(file: File) {
     )
     const receipt = response.receipt
     form.merchantName = receipt.merchant
+    form.receiptNumber = receipt.receipt_number || ''
     form.transactionDate = receipt.date
+    if (/^([01]\d|2[0-3]):[0-5]\d$/.test(receipt.time || '')) {
+      form.transactionTime = receipt.time
+    } else {
+      resetLocalTime()
+    }
     form.totalAmount = String(receipt.total_amount)
     form.taxOrService = String(receipt.tax_amount)
-    form.currencyCode = receipt.currency
+    form.currencyCode = /^[A-Z]{3}$/.test(receipt.currency)
+      ? receipt.currency
+      : 'USD'
     form.category = receipt.category
+    form.notes = receipt.notes || ''
     scanConfidence.value = receipt.confidence
     receiptUrl.value = receipt.receipt_url || previewUrl.value
     scanState.value = 'review'
@@ -141,11 +166,101 @@ function setPreview(file: File) {
 }
 
 function openCapture() {
-  captureInputRef.value?.click()
+  void openWebcam()
 }
 
 function openGallery() {
   galleryInputRef.value?.click()
+}
+
+async function openWebcam() {
+  formError.value = ''
+
+  if (!navigator.mediaDevices?.getUserMedia) {
+    formError.value = 'Live camera is unavailable. Upload a photo instead.'
+    scanState.value = 'failed'
+    galleryInputRef.value?.click()
+    return
+  }
+
+  try {
+    webcamStream = await navigator.mediaDevices.getUserMedia({
+      video: {
+        facingMode: { ideal: 'environment' },
+        width: { ideal: 1920 },
+        height: { ideal: 1080 }
+      },
+      audio: false
+    })
+
+    webcamOpen.value = true
+    await nextTick()
+
+    if (videoRef.value) {
+      videoRef.value.srcObject = webcamStream
+      await videoRef.value.play()
+    }
+  } catch {
+    stopWebcam()
+    formError.value = 'Camera permission was denied or no camera was found. Upload a photo instead.'
+    scanState.value = 'failed'
+    galleryInputRef.value?.click()
+  }
+}
+
+function stopWebcam() {
+  webcamStream?.getTracks().forEach(track => track.stop())
+  webcamStream = null
+  if (videoRef.value) {
+    videoRef.value.srcObject = null
+  }
+  webcamOpen.value = false
+}
+
+async function captureWebcam() {
+  const video = videoRef.value
+  if (!video || !webcamStream) {
+    return
+  }
+
+  const canvas = document.createElement('canvas')
+  const cropWidth = video.videoWidth * 0.82
+  const cropHeight = video.videoHeight * 0.68
+  canvas.width = Math.round(cropWidth)
+  canvas.height = Math.round(cropHeight)
+
+  const context = canvas.getContext('2d')
+  if (!context) {
+    stopWebcam()
+    formError.value = 'Unable to capture the receipt. Try uploading a photo.'
+    scanState.value = 'failed'
+    return
+  }
+
+  context.drawImage(
+    video,
+    (video.videoWidth - cropWidth) / 2,
+    (video.videoHeight - cropHeight) / 2,
+    cropWidth,
+    cropHeight,
+    0,
+    0,
+    canvas.width,
+    canvas.height
+  )
+
+  const blob = await new Promise<Blob | null>(resolve =>
+    canvas.toBlob(resolve, 'image/jpeg', 0.92)
+  )
+  stopWebcam()
+
+  if (!blob) {
+    formError.value = 'Unable to capture the receipt. Try uploading a photo.'
+    scanState.value = 'failed'
+    return
+  }
+
+  await processPhotoFile(new File([blob], 'receipt-webcam.jpg', { type: 'image/jpeg' }))
 }
 
 async function retryScan() {
@@ -158,6 +273,7 @@ function continueManual() {
   scanState.value = 'idle'
   formError.value = ''
   scanConfidence.value = null
+  resetLocalTime()
 }
 
 async function submitReceipt() {
@@ -247,7 +363,7 @@ async function submitReceipt() {
           <div v-if="!previewUrl" class="photo-actions">
             <UButton type="button" color="neutral" @click.stop="openCapture">
               <UIcon name="i-lucide-camera" />
-              Scan with camera
+              {{ isMobile ? 'Scan camera' : 'Scan webcam' }}
             </UButton>
             <UButton type="button" color="neutral" variant="outline" @click.stop="openGallery">
               <UIcon name="i-lucide-image-up" />
@@ -289,6 +405,33 @@ async function submitReceipt() {
             Scanning receipt...
           </div>
         </div>
+
+        <UModal
+          v-model:open="webcamOpen"
+          :ui="{ content: 'camera-modal-content' }"
+          title="Live receipt scan"
+        >
+          <template #body>
+            <div class="webcam-stage">
+              <video ref="videoRef" class="webcam-video" autoplay playsinline />
+              <div class="receipt-frame" aria-hidden="true">
+                <span class="grid-line vertical one" />
+                <span class="grid-line vertical two" />
+                <span class="grid-line horizontal one" />
+                <span class="grid-line horizontal two" />
+              </div>
+            </div>
+            <div class="camera-actions">
+              <UButton type="button" color="neutral" @click="captureWebcam">
+                <UIcon name="i-lucide-scan-line" />
+                Capture & scan
+              </UButton>
+              <UButton type="button" color="neutral" variant="outline" @click="stopWebcam">
+                Cancel
+              </UButton>
+            </div>
+          </template>
+        </UModal>
 
         <UModal
           v-model:open="zoomOpen"
@@ -438,6 +581,55 @@ async function submitReceipt() {
 .photo-actions {
   position: absolute; left: 12px; right: 12px; bottom: 12px; z-index: 5;
   display: grid; grid-template-columns: 1fr 1fr; gap: 8px;
+}
+.webcam-stage {
+  position: relative;
+  width: 100%;
+  min-height: 320px;
+  max-height: 70vh;
+  overflow: hidden;
+  background: #050608;
+}
+.webcam-video {
+  display: block;
+  width: 100%;
+  min-height: 320px;
+  max-height: 70vh;
+  object-fit: cover;
+}
+.receipt-frame {
+  position: absolute;
+  left: 9%;
+  top: 16%;
+  width: 82%;
+  height: 68%;
+  border: 2px solid #fff;
+  box-shadow: 0 0 0 999px rgba(0,0,0,.42);
+  pointer-events: none;
+}
+.grid-line {
+  position: absolute;
+  background: rgba(255,255,255,.58);
+}
+.grid-line.vertical {
+  top: 0;
+  bottom: 0;
+  width: 1px;
+}
+.grid-line.vertical.one { left: 33.333%; }
+.grid-line.vertical.two { left: 66.666%; }
+.grid-line.horizontal {
+  left: 0;
+  right: 0;
+  height: 1px;
+}
+.grid-line.horizontal.one { top: 33.333%; }
+.grid-line.horizontal.two { top: 66.666%; }
+.camera-actions {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 8px;
+  padding-top: 12px;
 }
 .photo-zoom-button {
   position: absolute; right: 12px; top: 12px; z-index: 5;

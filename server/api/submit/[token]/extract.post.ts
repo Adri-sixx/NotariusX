@@ -68,11 +68,14 @@ export default defineEventHandler(async (event) => {
   const response: ReceiptScanResponse = {
     receipt: {
       merchant: receipt.merchant_name,
+      receipt_number: receipt.receipt_number,
       date: receipt.transaction_date,
+      time: receipt.transaction_time,
       total_amount: receipt.total_amount,
       tax_amount: receipt.tax_amount,
       currency: receipt.currency_code,
       category: receipt.category,
+      notes: receipt.notes,
       confidence: receipt.confidence,
       receipt_url: null
     }

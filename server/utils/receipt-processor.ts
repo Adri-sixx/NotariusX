@@ -225,8 +225,13 @@ function parseReceiptDetails(value: unknown): ReceiptDetails {
     || (receiptNumber !== null && typeof receiptNumber !== 'string')
     || typeof transactionDate !== 'string'
     || !validDate
-    || typeof transactionTime !== 'string'
-    || !/^([01]\d|2[0-3]):[0-5]\d$/.test(transactionTime)
+    || (
+      transactionTime !== null
+      && (
+        typeof transactionTime !== 'string'
+        || !/^([01]\d|2[0-3]):[0-5]\d$/.test(transactionTime)
+      )
+    )
     || normalizedTotalAmount === null
     || (taxAmount !== null && normalizedTaxAmount === null)
     || typeof currencyCode !== 'string'
@@ -252,7 +257,7 @@ function parseReceiptDetails(value: unknown): ReceiptDetails {
     merchant_name: merchantName.trim(),
     receipt_number: receiptNumber === null ? '' : receiptNumber.trim(),
     transaction_date: transactionDate,
-    transaction_time: transactionTime,
+    transaction_time: typeof transactionTime === 'string' ? transactionTime : '',
     total_amount: normalizedTotalAmount,
     tax_amount: normalizedTaxAmount ?? 0,
     currency_code: normalizedCurrencyCode,
@@ -277,14 +282,14 @@ export async function parseReceiptWithOpenAi(
     messages: [
       {
         role: 'system',
-        content: 'Extract receipt details. Use ISO YYYY-MM-DD dates and uppercase three-letter currency codes. Return numeric amounts, not strings. For IDR, dots are thousands separators, not decimal separators: 14.900 means integer 14900, never 14.9. If an amount contains a comma, treat it as a decimal separator for IDR. Return receipt_number as an empty string or null when no receipt/check/order number is printed. Do not confuse the transaction total with an empty tip or blank handwritten total line. When a restaurant receipt has a line such as "TOTAL: $_____" with no handwritten amount, use the already printed total amount immediately above or below that line (for example 42.07). Return tax_amount and tax_or_service as non-negative numbers or null/0 as appropriate.'
+        content: 'Extract receipt details. Use ISO YYYY-MM-DD dates, HH:MM transaction_time or null, and uppercase three-letter currency codes. Return numeric amounts, not strings. For IDR, dots are thousands separators, not decimal separators: 14.900 means integer 14900, never 14.9. If an amount contains a comma, treat it as a decimal separator for IDR. Return receipt_number as an empty string or null when no receipt/check/order number is printed. Put a concise plain-text item/value summary in notes. Do not confuse the transaction total with an empty tip or blank handwritten total line. When a restaurant receipt has a line such as "TOTAL: $_____" with no handwritten amount, use the already printed total amount immediately above or below that line (for example 42.07). Return tax_amount and tax_or_service as non-negative numbers or null/0 as appropriate.'
       },
       {
         role: 'user',
         content: [
           {
             type: 'text',
-            text: 'Parse this receipt photo. Extract the printed receipt/check number when present, otherwise return null or an empty string. For restaurant totals, if the handwritten "TOTAL: $_____" line is blank, use the printed total amount, not zero. Return confidence from 0 to 1.'
+            text: 'Parse this receipt photo. Extract the printed receipt/check number when present, otherwise return null or an empty string. Extract a valid printed transaction time as HH:MM or null. Return notes as a concise plain-text summary of important printed items and values on the receipt. For restaurant totals, if the handwritten "TOTAL: $_____" line is blank, use the printed total amount, not zero. Return confidence from 0 to 1.'
           },
           {
             type: 'image_url',
@@ -311,8 +316,7 @@ export async function parseReceiptWithOpenAi(
             pattern: '^\\d{4}-\\d{2}-\\d{2}$'
           },
           transaction_time: {
-            type: 'string',
-            pattern: '^([01][0-9]|2[0-3]):[0-5][0-9]$'
+            type: ['string', 'null']
           },
           total_amount: { type: 'number' },
           tax_amount: { type: ['number', 'null'] },
