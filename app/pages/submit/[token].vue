@@ -1,21 +1,10 @@
 <script setup lang="ts">
 /* eslint-disable better-tailwindcss/no-unknown-classes */
+import type { ReceiptScanResponse, ReceiptScanStatus } from '~/../shared/receipt-scan'
+
 type SubmitAccess = {
   member: { id: string, name: string }
   workspace: { id: string, business_name: string }
-}
-
-type ReceiptExtraction = {
-  merchant_name: string
-  receipt_number: string
-  transaction_date: string
-  transaction_time: string
-  total_amount: number
-  tax_amount: number
-  currency_code: string
-  tax_or_service: number
-  category: string
-  notes: string
 }
 
 const route = useRoute()
@@ -25,11 +14,17 @@ const accessError = ref('')
 const loadingAccess = ref(true)
 const photoFile = ref<File | null>(null)
 const previewUrl = ref('')
-const extracting = ref(false)
+const scanState = ref<ReceiptScanStatus>('idle')
 const submitting = ref(false)
 const formError = ref('')
 const complete = ref(false)
 const zoomOpen = ref(false)
+const captureInputRef = ref<HTMLInputElement | null>(null)
+const galleryInputRef = ref<HTMLInputElement | null>(null)
+const receiptUrl = ref('')
+const scanConfidence = ref<number | null>(null)
+let lastScanFile: File | null = null
+const { compressImage, validateFile } = useReceiptScanner()
 
 const form = reactive({
   merchantName: '',
@@ -75,50 +70,94 @@ async function handlePhotoChange(event: Event) {
   }
 
   const file = input.files[0]
-  const supported = new Set(['image/jpeg', 'image/png', 'image/webp'])
+  input.value = ''
+  await processPhotoFile(file)
+}
+
+async function processPhotoFile(file: File) {
   formError.value = ''
-
-  if (!supported.has(file.type)) {
-    formError.value = 'Choose a JPEG, PNG, or WebP image.'
-    return
-  }
-  if (file.size > 20 * 1024 * 1024) {
-    formError.value = 'The image exceeds the 20 MB upload limit.'
+  lastScanFile = file
+  const validationError = validateFile(file)
+  if (validationError) {
+    formError.value = validationError
+    scanState.value = 'failed'
     return
   }
 
+  scanState.value = 'scanning'
+  let preparedFile: File
+  try {
+    preparedFile = await compressImage(file)
+  } catch (error) {
+    formError.value = error instanceof Error
+      ? error.message
+      : 'Unable to prepare the receipt image.'
+    scanState.value = 'failed'
+    return
+  }
+
+  setPreview(preparedFile)
+  photoFile.value = preparedFile
+  receiptUrl.value = previewUrl.value
+
+  try {
+    const body = new FormData()
+    body.append('image', preparedFile)
+    body.append('preview', 'true')
+    const response = await $fetch<ReceiptScanResponse>(
+      `/api/submit/${encodeURIComponent(token)}/extract`,
+      { method: 'POST', body, timeout: 30000 }
+    )
+    const receipt = response.receipt
+    form.merchantName = receipt.merchant
+    form.transactionDate = receipt.date
+    form.totalAmount = String(receipt.total_amount)
+    form.taxOrService = String(receipt.tax_amount)
+    form.currencyCode = receipt.currency
+    form.category = receipt.category
+    scanConfidence.value = receipt.confidence
+    receiptUrl.value = receipt.receipt_url || previewUrl.value
+    scanState.value = 'review'
+  } catch (error) {
+    const timedOut = error instanceof Error
+      && (
+        error.name === 'AbortError'
+        || /timed?\s*out|timeout/i.test(error.message)
+      )
+    formError.value = timedOut
+      ? 'Scanning timed out. Try scanning again or continue with manual entry.'
+      : error instanceof Error
+        ? `Scan failed: ${error.message}`
+        : 'Scan failed. Try scanning again or continue with manual entry.'
+    scanState.value = 'failed'
+  }
+}
+
+function setPreview(file: File) {
   if (previewUrl.value) {
     URL.revokeObjectURL(previewUrl.value)
   }
   previewUrl.value = URL.createObjectURL(file)
-  photoFile.value = file
-  extracting.value = true
+}
 
-  try {
-    const body = new FormData()
-    body.append('image', file)
-    body.append('preview', 'true')
-    const response = await $fetch<{ receipt: ReceiptExtraction }>(
-      `/api/submit/${encodeURIComponent(token)}/extract`,
-      { method: 'POST', body }
-    )
-    const receipt = response.receipt
-    form.merchantName = receipt.merchant_name
-    form.receiptNumber = receipt.receipt_number
-    form.transactionDate = receipt.transaction_date
-    form.transactionTime = receipt.transaction_time
-    form.totalAmount = String(receipt.total_amount)
-    form.taxOrService = String(receipt.tax_or_service ?? receipt.tax_amount ?? 0)
-    form.currencyCode = receipt.currency_code
-    form.category = receipt.category
-    form.notes = receipt.notes
-  } catch (error) {
-    formError.value = error instanceof Error
-      ? error.message
-      : 'Unable to extract this receipt. You can enter the details manually.'
-  } finally {
-    extracting.value = false
+function openCapture() {
+  captureInputRef.value?.click()
+}
+
+function openGallery() {
+  galleryInputRef.value?.click()
+}
+
+async function retryScan() {
+  if (lastScanFile) {
+    await processPhotoFile(lastScanFile)
   }
+}
+
+function continueManual() {
+  scanState.value = 'idle'
+  formError.value = ''
+  scanConfidence.value = null
 }
 
 async function submitReceipt() {
@@ -142,6 +181,7 @@ async function submitReceipt() {
     body.append('currency_code', form.currencyCode)
     body.append('category', form.category)
     body.append('notes', form.notes)
+    body.append('receipt_url', receiptUrl.value)
 
     await $fetch(`/api/submit/${encodeURIComponent(token)}/submit`, {
       method: 'POST',
@@ -191,27 +231,44 @@ async function submitReceipt() {
         </div>
 
         <div class="photo-picker">
-          <label class="photo-input">
-            <input
-              type="file"
-              accept="image/jpeg,image/png,image/webp"
-              capture="environment"
-              @change="handlePhotoChange"
-            >
-            <img
-              v-if="previewUrl"
-              :src="previewUrl"
-              alt="Receipt preview"
-            >
-            <div
-              v-else
-              class="photo-placeholder"
-            >
+          <div v-if="!previewUrl" class="photo-input">
+            <div class="photo-placeholder">
               <UIcon name="i-lucide-camera" />
-              <strong>Take or upload photo</strong>
-              <span>JPEG, PNG, or WebP</span>
+              <strong>Scan receipt</strong>
+              <span>Choose camera or gallery</span>
             </div>
-          </label>
+          </div>
+          <img
+            v-else
+            class="photo-preview"
+            :src="previewUrl"
+            alt="Receipt preview"
+          >
+          <div v-if="!previewUrl" class="photo-actions">
+            <UButton type="button" color="neutral" @click.stop="openCapture">
+              <UIcon name="i-lucide-camera" />
+              Scan with camera
+            </UButton>
+            <UButton type="button" color="neutral" variant="outline" @click.stop="openGallery">
+              <UIcon name="i-lucide-image-up" />
+              Choose from gallery
+            </UButton>
+          </div>
+          <input
+            ref="captureInputRef"
+            class="capture-file-input"
+            type="file"
+            accept="image/*"
+            capture="environment"
+            @change="handlePhotoChange"
+          >
+          <input
+            ref="galleryInputRef"
+            class="gallery-file-input"
+            type="file"
+            accept="image/*"
+            @change="handlePhotoChange"
+          >
           <UButton
             v-if="previewUrl"
             type="button"
@@ -225,11 +282,11 @@ async function submitReceipt() {
             Zoom
           </UButton>
           <div
-            v-if="extracting"
+            v-if="scanState === 'scanning'"
             class="extracting"
           >
             <UIcon name="i-lucide-loader-circle" class="spin" />
-            Extracting details...
+            Scanning receipt...
           </div>
         </div>
 
@@ -249,26 +306,69 @@ async function submitReceipt() {
         </UModal>
 
         <UForm :state="form" class="submit-form" @submit="submitReceipt">
-          <UFormField label="Merchant" name="merchantName" required>
+          <p v-if="scanState === 'review'" class="review-notice" role="status">
+            Review and edit the extracted details before submitting.
+          </p>
+          <p v-else-if="scanState === 'failed'" class="review-notice manual-notice" role="status">
+            Scan unavailable. Upload a photo or enter the details manually.
+          </p>
+          <p v-if="scanState === 'failed'" class="scan-actions">
+            <UButton type="button" color="neutral" variant="outline" :disabled="!lastScanFile" @click="retryScan">
+              Coba scan lagi
+            </UButton>
+            <UButton type="button" color="neutral" variant="soft" @click="continueManual">
+              Lanjut isi manual
+            </UButton>
+          </p>
+          <UFormField
+            label="Merchant"
+            name="merchantName"
+            required
+            :class="{ 'low-confidence-field': scanConfidence !== null && scanConfidence < 0.7 }"
+          >
             <UInput v-model="form.merchantName" required />
           </UFormField>
-          <UFormField label="Date" name="transactionDate" required>
+          <UFormField
+            label="Date"
+            name="transactionDate"
+            required
+            :class="{ 'low-confidence-field': scanConfidence !== null && scanConfidence < 0.7 }"
+          >
             <UInput v-model="form.transactionDate" type="date" required />
           </UFormField>
-          <UFormField label="Total" name="totalAmount" required>
+          <UFormField
+            label="Total"
+            name="totalAmount"
+            required
+            :class="{ 'low-confidence-field': scanConfidence !== null && scanConfidence < 0.7 }"
+          >
             <UInput v-model="form.totalAmount" type="number" min="0" step="0.01" required />
           </UFormField>
-          <UFormField label="Tax" name="taxOrService">
+          <UFormField
+            label="Tax"
+            name="taxOrService"
+            :class="{ 'low-confidence-field': scanConfidence !== null && scanConfidence < 0.7 }"
+          >
             <UInput v-model="form.taxOrService" type="number" min="0" step="0.01" />
           </UFormField>
-          <UFormField label="Category" name="category" required>
+          <UFormField
+            label="Category"
+            name="category"
+            required
+            :class="{ 'low-confidence-field': scanConfidence !== null && scanConfidence < 0.7 }"
+          >
             <UInput v-model="form.category" required />
           </UFormField>
           <UFormField label="Notes" name="notes" class="notes-field">
             <UTextarea v-model="form.notes" :rows="3" />
           </UFormField>
 
-          <UFormField label="Currency" name="currencyCode" required>
+          <UFormField
+            label="Currency"
+            name="currencyCode"
+            required
+            :class="{ 'low-confidence-field': scanConfidence !== null && scanConfidence < 0.7 }"
+          >
             <UInput v-model="form.currencyCode" maxlength="3" required />
           </UFormField>
           <UFormField label="Receipt number" name="receiptNumber">
@@ -290,7 +390,7 @@ async function submitReceipt() {
             block
             color="neutral"
             :loading="submitting"
-            :disabled="submitting || extracting"
+            :disabled="submitting || scanState === 'scanning'"
           >
             Submit Receipt
           </UButton>
@@ -332,8 +432,13 @@ async function submitReceipt() {
   border: 1px solid rgba(255,255,255,.14); background: #11151f; cursor: pointer;
 }
 .photo-input { display: block; width: 100%; height: 100%; cursor: pointer; }
-.photo-input input { position: absolute; inset: 0; width: 100%; height: 100%; opacity: 0; z-index: 3; }
 .photo-input img { width: 100%; height: 100%; object-fit: contain; }
+.photo-preview { display: block; width: 100%; height: 100%; object-fit: contain; }
+.capture-file-input, .gallery-file-input { display: none; }
+.photo-actions {
+  position: absolute; left: 12px; right: 12px; bottom: 12px; z-index: 5;
+  display: grid; grid-template-columns: 1fr 1fr; gap: 8px;
+}
 .photo-zoom-button {
   position: absolute; right: 12px; top: 12px; z-index: 5;
   min-height: 36px;
@@ -351,6 +456,27 @@ async function submitReceipt() {
   display: grid; grid-template-columns: 1fr 1fr; gap: 12px;
   padding: 18px 0 32px;
 }
+.review-notice {
+  grid-column: 1 / -1; margin: 0; padding: 10px 12px;
+  border: 1px solid rgba(126,217,168,.35); background: rgba(126,217,168,.08);
+  color: #bfe8d1; font-size: 12px;
+}
+.manual-notice {
+  border-color: rgba(239,154,154,.35); background: rgba(239,154,154,.08);
+  color: #efb4b4;
+}
+.scan-actions {
+  grid-column: 1 / -1;
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 8px;
+  margin: 0;
+}
+.submit-form :deep(.low-confidence-field) {
+  padding: 6px;
+  border: 1px solid rgba(251,191,36,.55);
+  background: rgba(251,191,36,.06);
+}
 .submit-form :deep(.notes-field) { grid-column: 1 / -1; }
 .submit-form :deep([name="merchantName"]), .submit-form :deep([name="category"]) { grid-column: 1 / -1; }
 .submit-error { grid-column: 1 / -1; color: #ef9a9a; font-size: 12px; }
@@ -360,6 +486,7 @@ async function submitReceipt() {
 @media (max-width: 480px) {
   .submit-page { padding: 12px; }
   .submit-form { grid-template-columns: 1fr; }
+  .scan-actions { grid-template-columns: 1fr; }
   .submit-form :deep(.notes-field), .submit-form :deep([name="merchantName"]),
   .submit-form :deep([name="category"]), .submit-error, .submit-form :deep(button) { grid-column: 1; }
   .photo-picker { height: 200px; }

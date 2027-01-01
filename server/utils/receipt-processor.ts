@@ -14,6 +14,7 @@ type ReceiptDetails = {
   tax_or_service: number
   category: string
   notes: string
+  confidence: number
 }
 
 type OpenAiResponse = {
@@ -194,6 +195,7 @@ function parseReceiptDetails(value: unknown): ReceiptDetails {
   const taxOrService = value.tax_or_service
   const category = value.category
   const notes = value.notes
+  const confidenceValue = value.confidence
   const normalizedCurrencyCode = typeof currencyCode === 'string'
     ? currencyCode.trim().toUpperCase()
     : ''
@@ -233,6 +235,15 @@ function parseReceiptDetails(value: unknown): ReceiptDetails {
     || typeof category !== 'string'
     || category.trim().length === 0
     || typeof notes !== 'string'
+    || (
+      confidenceValue !== undefined
+      && (
+        typeof confidenceValue !== 'number'
+        || !Number.isFinite(confidenceValue)
+        || confidenceValue < 0
+        || confidenceValue > 1
+      )
+    )
   ) {
     throw new Error('OpenAI returned receipt fields in an invalid format.')
   }
@@ -247,7 +258,8 @@ function parseReceiptDetails(value: unknown): ReceiptDetails {
     currency_code: normalizedCurrencyCode,
     tax_or_service: normalizedTaxOrService,
     category: category.trim(),
-    notes: notes.trim()
+    notes: notes.trim(),
+    confidence: typeof confidenceValue === 'number' ? confidenceValue : 0.75
   }
 }
 
@@ -272,7 +284,7 @@ export async function parseReceiptWithOpenAi(
         content: [
           {
             type: 'text',
-            text: 'Parse this receipt photo. Extract the printed receipt/check number when present, otherwise return null or an empty string. For restaurant totals, if the handwritten "TOTAL: $_____" line is blank, use the printed total amount, not zero.'
+            text: 'Parse this receipt photo. Extract the printed receipt/check number when present, otherwise return null or an empty string. For restaurant totals, if the handwritten "TOTAL: $_____" line is blank, use the printed total amount, not zero. Return confidence from 0 to 1.'
           },
           {
             type: 'image_url',
@@ -310,7 +322,8 @@ export async function parseReceiptWithOpenAi(
           },
           tax_or_service: { type: 'number' },
           category: { type: 'string' },
-          notes: { type: 'string' }
+          notes: { type: 'string' },
+          confidence: { type: 'number', minimum: 0, maximum: 1 }
         },
         required: [
           'merchant_name',
@@ -322,7 +335,8 @@ export async function parseReceiptWithOpenAi(
           'currency_code',
           'tax_or_service',
           'category',
-          'notes'
+          'notes',
+          'confidence'
         ],
         additionalProperties: false
       }

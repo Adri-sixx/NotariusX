@@ -1,6 +1,7 @@
 import { readMultipartFormData } from 'h3'
 import { serverSupabaseServiceRole } from '#supabase/server'
 import { arrayBufferToBase64, extractReceiptImage } from '../../../utils/receipt-processor'
+import type { ReceiptScanResponse } from '../../../../shared/receipt-scan'
 
 type MemberDatabase = {
   public: {
@@ -64,5 +65,18 @@ export default defineEventHandler(async (event) => {
   const imageDataUrl = `data:${mimeType};base64,${arrayBufferToBase64(buffer)}`
   const receipt = await extractReceiptImage(event, imageDataUrl)
 
-  return { receipt }
+  const response: ReceiptScanResponse = {
+    receipt: {
+      merchant: receipt.merchant_name,
+      date: receipt.transaction_date,
+      total_amount: receipt.total_amount,
+      tax_amount: receipt.tax_amount,
+      currency: receipt.currency_code,
+      category: receipt.category,
+      confidence: receipt.confidence,
+      receipt_url: null
+    }
+  }
+
+  return response
 })
