@@ -25,10 +25,15 @@ const receiptUrl = ref('')
 const scanConfidence = ref<number | null>(null)
 const webcamOpen = ref(false)
 const videoRef = ref<HTMLVideoElement | null>(null)
+const cameraStageRef = ref<HTMLElement | null>(null)
+const cameraDevices = ref<MediaDeviceInfo[]>([])
+const selectedCameraId = ref('')
+const cameraReady = ref(false)
+const cameraMessage = ref('')
 const isMobile = ref(false)
 let webcamStream: MediaStream | null = null
 let lastScanFile: File | null = null
-const { compressImage, validateFile } = useReceiptScanner()
+const { captureVideoFrame, compressImage, validateFile } = useReceiptScanner()
 
 function getLocalTime() {
   const now = new Date()
@@ -175,6 +180,8 @@ function openGallery() {
 
 async function openWebcam() {
   formError.value = ''
+  cameraMessage.value = ''
+  cameraReady.value = false
 
   if (!navigator.mediaDevices?.getUserMedia) {
     formError.value = 'Live camera is unavailable. Upload a photo instead.'
@@ -184,83 +191,112 @@ async function openWebcam() {
   }
 
   try {
-    webcamStream = await navigator.mediaDevices.getUserMedia({
-      video: {
-        facingMode: { ideal: 'environment' },
-        width: { ideal: 1920 },
-        height: { ideal: 1080 }
-      },
-      audio: false
-    })
-
+    await startCamera(selectedCameraId.value)
+    await refreshCameraDevices()
     webcamOpen.value = true
     await nextTick()
-
-    if (videoRef.value) {
-      videoRef.value.srcObject = webcamStream
-      await videoRef.value.play()
-    }
   } catch {
     stopWebcam()
-    formError.value = 'Camera permission was denied or no camera was found. Upload a photo instead.'
+    formError.value = 'Camera permission was denied or no camera stream appeared. Upload a photo instead.'
     scanState.value = 'failed'
     galleryInputRef.value?.click()
   }
 }
 
+async function refreshCameraDevices() {
+  if (!navigator.mediaDevices?.enumerateDevices) {
+    return
+  }
+  cameraDevices.value = (await navigator.mediaDevices.enumerateDevices())
+    .filter(device => device.kind === 'videoinput')
+}
+
+async function startCamera(deviceId = '') {
+  stopWebcam()
+  cameraReady.value = false
+  cameraMessage.value = ''
+  const videoConstraints: MediaTrackConstraints = deviceId
+    ? { deviceId: { exact: deviceId }, width: { ideal: 1920 }, height: { ideal: 1080 } }
+    : { facingMode: { ideal: 'environment' }, width: { ideal: 1920 }, height: { ideal: 1080 } }
+
+  webcamStream = await navigator.mediaDevices.getUserMedia({
+    video: videoConstraints,
+    audio: false
+  })
+  if (!webcamStream.getVideoTracks().length) {
+    throw new Error('No camera stream appeared.')
+  }
+
+  const activeTrack = webcamStream.getVideoTracks()[0]
+  selectedCameraId.value = activeTrack?.getSettings().deviceId || deviceId
+  webcamOpen.value = true
+  await nextTick()
+
+  if (videoRef.value) {
+    videoRef.value.srcObject = webcamStream
+    await videoRef.value.play()
+  }
+}
+
+async function handleCameraChange(event: Event) {
+  const select = event.target
+  if (!(select instanceof HTMLSelectElement)) {
+    return
+  }
+  selectedCameraId.value = select.value
+  try {
+    await startCamera(select.value)
+  } catch {
+    cameraReady.value = false
+    cameraMessage.value = 'The selected camera did not start. Choose another camera or upload a photo.'
+  }
+}
+
+function handleCameraReady() {
+  cameraReady.value = true
+  cameraMessage.value = ''
+}
+
+function handleCameraError() {
+  cameraReady.value = false
+  cameraMessage.value = 'No live video stream appeared. Check the camera source or choose another camera.'
+}
+
 function stopWebcam() {
   webcamStream?.getTracks().forEach(track => track.stop())
   webcamStream = null
+  cameraReady.value = false
   if (videoRef.value) {
     videoRef.value.srcObject = null
   }
   webcamOpen.value = false
 }
 
+watch(webcamOpen, (open) => {
+  if (!open && webcamStream) {
+    webcamStream.getTracks().forEach(track => track.stop())
+    webcamStream = null
+  }
+})
+
 async function captureWebcam() {
   const video = videoRef.value
-  if (!video || !webcamStream) {
+  const stage = cameraStageRef.value
+  if (!video || !stage || !webcamStream) {
+    cameraMessage.value = 'No live video stream appeared. Check the camera source or choose another camera.'
     return
   }
 
-  const canvas = document.createElement('canvas')
-  const cropWidth = video.videoWidth * 0.82
-  const cropHeight = video.videoHeight * 0.68
-  canvas.width = Math.round(cropWidth)
-  canvas.height = Math.round(cropHeight)
-
-  const context = canvas.getContext('2d')
-  if (!context) {
+  try {
+    const file = await captureVideoFrame(video, stage)
     stopWebcam()
-    formError.value = 'Unable to capture the receipt. Try uploading a photo.'
+    await processPhotoFile(file)
+  } catch (error) {
+    formError.value = error instanceof Error
+      ? error.message
+      : 'Unable to capture the receipt. Try uploading a photo.'
     scanState.value = 'failed'
-    return
   }
-
-  context.drawImage(
-    video,
-    (video.videoWidth - cropWidth) / 2,
-    (video.videoHeight - cropHeight) / 2,
-    cropWidth,
-    cropHeight,
-    0,
-    0,
-    canvas.width,
-    canvas.height
-  )
-
-  const blob = await new Promise<Blob | null>(resolve =>
-    canvas.toBlob(resolve, 'image/jpeg', 0.92)
-  )
-  stopWebcam()
-
-  if (!blob) {
-    formError.value = 'Unable to capture the receipt. Try uploading a photo.'
-    scanState.value = 'failed'
-    return
-  }
-
-  await processPhotoFile(new File([blob], 'receipt-webcam.jpg', { type: 'image/jpeg' }))
 }
 
 async function retryScan() {
@@ -412,8 +448,48 @@ async function submitReceipt() {
           title="Live receipt scan"
         >
           <template #body>
-            <div class="webcam-stage">
-              <video ref="videoRef" class="webcam-video" autoplay playsinline />
+            <div class="camera-device-picker">
+              <label for="submit-camera-select">Camera</label>
+              <select
+                id="submit-camera-select"
+                :value="selectedCameraId"
+                :disabled="cameraDevices.length === 0"
+                @change="handleCameraChange"
+              >
+                <option value="" disabled>
+                  {{ cameraDevices.length ? 'Select a camera' : 'Detecting cameras...' }}
+                </option>
+                <option
+                  v-for="(device, index) in cameraDevices"
+                  :key="device.deviceId"
+                  :value="device.deviceId"
+                >
+                  {{ device.label || `Camera ${index + 1}` }}
+                </option>
+              </select>
+            </div>
+            <p v-if="cameraMessage" class="camera-fallback" role="status">
+              {{ cameraMessage }}
+            </p>
+            <div
+              ref="cameraStageRef"
+              class="webcam-stage"
+              role="button"
+              tabindex="0"
+              aria-label="Capture and scan receipt"
+              @click="captureWebcam"
+              @keydown.enter.prevent="captureWebcam"
+              @keydown.space.prevent="captureWebcam"
+            >
+              <video
+                ref="videoRef"
+                class="webcam-video"
+                autoplay
+                playsinline
+                @canplay="handleCameraReady"
+                @playing="handleCameraReady"
+                @error="handleCameraError"
+              />
               <div class="receipt-frame" aria-hidden="true">
                 <span class="grid-line vertical one" />
                 <span class="grid-line vertical two" />
@@ -589,6 +665,30 @@ async function submitReceipt() {
   max-height: 70vh;
   overflow: hidden;
   background: #050608;
+  cursor: crosshair;
+}
+.camera-device-picker {
+  display: grid;
+  grid-template-columns: auto 1fr;
+  align-items: center;
+  gap: 10px;
+  padding-bottom: 10px;
+  color: #c7cede;
+  font-size: 13px;
+}
+.camera-device-picker select {
+  min-width: 0;
+  min-height: 38px;
+  border: 1px solid rgba(255,255,255,.18);
+  border-radius: 4px;
+  background: #11151f;
+  color: #f7f8fb;
+  padding: 7px 10px;
+}
+.camera-fallback {
+  margin: 0 0 10px;
+  color: #ffd8a8;
+  font-size: 13px;
 }
 .webcam-video {
   display: block;

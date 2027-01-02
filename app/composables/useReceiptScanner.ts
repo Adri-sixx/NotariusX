@@ -56,5 +56,66 @@ export function useReceiptScanner() {
     return new File([blob], `receipt.${extension}`, { type: outputType })
   }
 
-  return { compressImage, validateFile }
+  async function captureVideoFrame(video: HTMLVideoElement, stage: HTMLElement) {
+    if (!video.videoWidth || !video.videoHeight) {
+      throw new Error('The camera stream is not ready yet.')
+    }
+
+    const videoRect = video.getBoundingClientRect()
+    const stageRect = stage.getBoundingClientRect()
+    const frameLeft = stageRect.left + stageRect.width * 0.09
+    const frameTop = stageRect.top + stageRect.height * 0.16
+    const frameWidth = stageRect.width * 0.82
+    const frameHeight = stageRect.height * 0.68
+
+    const scale = Math.max(
+      videoRect.width / video.videoWidth,
+      videoRect.height / video.videoHeight
+    )
+    const renderedWidth = video.videoWidth * scale
+    const renderedHeight = video.videoHeight * scale
+    const offsetX = (videoRect.width - renderedWidth) / 2
+    const offsetY = (videoRect.height - renderedHeight) / 2
+
+    let sourceX = ((frameLeft - videoRect.left - offsetX) / scale)
+    let sourceY = ((frameTop - videoRect.top - offsetY) / scale)
+    let sourceWidth = frameWidth / scale
+    let sourceHeight = frameHeight / scale
+
+    sourceX = Math.max(0, Math.min(sourceX, video.videoWidth))
+    sourceY = Math.max(0, Math.min(sourceY, video.videoHeight))
+    sourceWidth = Math.max(1, Math.min(sourceWidth, video.videoWidth - sourceX))
+    sourceHeight = Math.max(1, Math.min(sourceHeight, video.videoHeight - sourceY))
+
+    const canvas = document.createElement('canvas')
+    canvas.width = Math.round(sourceWidth)
+    canvas.height = Math.round(sourceHeight)
+    const context = canvas.getContext('2d')
+    if (!context) {
+      throw new Error('Unable to capture the receipt. Try uploading a photo.')
+    }
+
+    context.drawImage(
+      video,
+      sourceX,
+      sourceY,
+      sourceWidth,
+      sourceHeight,
+      0,
+      0,
+      canvas.width,
+      canvas.height
+    )
+
+    const blob = await new Promise<Blob | null>(resolve =>
+      canvas.toBlob(resolve, 'image/jpeg', 0.92)
+    )
+    if (!blob) {
+      throw new Error('Unable to capture the receipt. Try uploading a photo.')
+    }
+
+    return new File([blob], 'receipt-webcam.jpg', { type: 'image/jpeg' })
+  }
+
+  return { captureVideoFrame, compressImage, validateFile }
 }

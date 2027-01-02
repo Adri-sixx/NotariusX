@@ -210,6 +210,15 @@ const checkingMidtransConfig = ref(false)
 const receiptFileInput = ref<HTMLInputElement | null>(null)
 const receiptPreviewUrl = ref('')
 const receiptPhotoFile = ref<File | null>(null)
+const receiptWebcamOpen = ref(false)
+const receiptVideoRef = ref<HTMLVideoElement | null>(null)
+const receiptCameraStageRef = ref<HTMLElement | null>(null)
+const receiptCameraDevices = ref<MediaDeviceInfo[]>([])
+const selectedReceiptCameraId = ref('')
+const receiptCameraReady = ref(false)
+const receiptCameraMessage = ref('')
+let receiptWebcamStream: MediaStream | null = null
+const { captureVideoFrame } = useReceiptScanner()
 
 const { refreshScrollReveal } = useScrollReveal(dashboardRoot)
 useSmartNavbar(topbarRef)
@@ -761,6 +770,121 @@ function openReceiptPhotoPicker() {
   receiptFileInput.value?.click()
 }
 
+async function openReceiptWebcam() {
+  receiptFormError.value = ''
+  receiptCameraMessage.value = ''
+  receiptCameraReady.value = false
+
+  if (!navigator.mediaDevices?.getUserMedia) {
+    receiptCameraMessage.value = 'Live camera is unavailable. Upload a photo instead.'
+    receiptFileInput.value?.click()
+    return
+  }
+
+  try {
+    await startReceiptCamera(selectedReceiptCameraId.value)
+    await refreshReceiptCameraDevices()
+  } catch {
+    stopReceiptWebcam()
+    receiptFormError.value = 'Camera permission was denied or no camera stream appeared. Upload a photo instead.'
+  }
+}
+
+async function refreshReceiptCameraDevices() {
+  if (!navigator.mediaDevices?.enumerateDevices) {
+    return
+  }
+  receiptCameraDevices.value = (await navigator.mediaDevices.enumerateDevices())
+    .filter(device => device.kind === 'videoinput')
+}
+
+async function startReceiptCamera(deviceId = '') {
+  stopReceiptWebcam()
+  receiptCameraReady.value = false
+  receiptCameraMessage.value = ''
+  const videoConstraints: MediaTrackConstraints = deviceId
+    ? { deviceId: { exact: deviceId }, width: { ideal: 1920 }, height: { ideal: 1080 } }
+    : { facingMode: { ideal: 'environment' }, width: { ideal: 1920 }, height: { ideal: 1080 } }
+
+  receiptWebcamStream = await navigator.mediaDevices.getUserMedia({
+    video: videoConstraints,
+    audio: false
+  })
+  if (!receiptWebcamStream.getVideoTracks().length) {
+    throw new Error('No camera stream appeared.')
+  }
+
+  const activeTrack = receiptWebcamStream.getVideoTracks()[0]
+  selectedReceiptCameraId.value = activeTrack?.getSettings().deviceId || deviceId
+  receiptWebcamOpen.value = true
+  await nextTick()
+
+  if (receiptVideoRef.value) {
+    receiptVideoRef.value.srcObject = receiptWebcamStream
+    await receiptVideoRef.value.play()
+  }
+}
+
+async function handleReceiptCameraChange(event: Event) {
+  const select = event.target
+  if (!(select instanceof HTMLSelectElement)) {
+    return
+  }
+  selectedReceiptCameraId.value = select.value
+  try {
+    await startReceiptCamera(select.value)
+  } catch {
+    receiptCameraReady.value = false
+    receiptCameraMessage.value = 'The selected camera did not start. Choose another camera or upload a photo.'
+  }
+}
+
+function handleReceiptCameraReady() {
+  receiptCameraReady.value = true
+  receiptCameraMessage.value = ''
+}
+
+function handleReceiptCameraError() {
+  receiptCameraReady.value = false
+  receiptCameraMessage.value = 'No live video stream appeared. Check the camera source or choose another camera.'
+}
+
+function stopReceiptWebcam() {
+  receiptWebcamStream?.getTracks().forEach(track => track.stop())
+  receiptWebcamStream = null
+  receiptCameraReady.value = false
+  if (receiptVideoRef.value) {
+    receiptVideoRef.value.srcObject = null
+  }
+  receiptWebcamOpen.value = false
+}
+
+watch(receiptWebcamOpen, (open) => {
+  if (!open && receiptWebcamStream) {
+    receiptWebcamStream.getTracks().forEach(track => track.stop())
+    receiptWebcamStream = null
+  }
+})
+
+async function captureReceiptWebcam() {
+  const video = receiptVideoRef.value
+  const stage = receiptCameraStageRef.value
+  if (!video || !stage || !receiptWebcamStream) {
+    receiptCameraMessage.value = 'No live video stream appeared. Check the camera source or choose another camera.'
+    return
+  }
+
+  try {
+    const file = await captureVideoFrame(video, stage)
+    stopReceiptWebcam()
+    await processReceiptPhoto(file)
+  } catch (error) {
+    receiptFormError.value = error instanceof Error
+      ? error.message
+      : 'Unable to capture the receipt. Try uploading a photo.'
+  }
+}
+
 function clearReceiptPreviewUrl() {
   if (receiptPreviewUrl.value) {
     URL.revokeObjectURL(receiptPreviewUrl.value)
@@ -812,6 +936,11 @@ async function handleReceiptPhotoChange(event: Event) {
     return
   }
 
+  await processReceiptPhoto(file)
+  input.value = ''
+}
+
+async function processReceiptPhoto(file: File) {
   receiptFormError.value = ''
   const supportedTypes = new Set(['image/jpeg', 'image/png', 'image/webp'])
 
@@ -1436,7 +1565,10 @@ function billingPlanName(tier: string) {
   return isBillingPlanTier(tier) ? BILLING_PLANS[tier].name : 'Workspace'
 }
 
-onUnmounted(clearReceiptPreviewUrl)
+onUnmounted(() => {
+  stopReceiptWebcam()
+  clearReceiptPreviewUrl()
+})
 </script>
 
 <template>
@@ -2080,6 +2212,20 @@ onUnmounted(clearReceiptPreviewUrl)
                 class="receipt-toggle-button"
                 :loading="receiptExtracting"
                 :disabled="receiptExtracting"
+                @click="openReceiptWebcam"
+              >
+                Scan webcam
+                <template #trailing>
+                  <UIcon name="i-lucide-webcam" />
+                </template>
+              </UButton>
+              <UButton
+                type="button"
+                color="neutral"
+                variant="outline"
+                class="receipt-toggle-button"
+                :loading="receiptExtracting"
+                :disabled="receiptExtracting"
                 @click="openReceiptPhotoPicker"
               >
                 Upload Photo
@@ -2097,6 +2243,73 @@ onUnmounted(clearReceiptPreviewUrl)
               >
             </div>
           </div>
+
+          <UModal
+            v-model:open="receiptWebcamOpen"
+            :ui="{ content: 'camera-modal-content' }"
+            title="Live receipt scan"
+          >
+            <template #body>
+              <div class="camera-device-picker">
+                <label for="receipt-camera-select">Camera</label>
+                <select
+                  id="receipt-camera-select"
+                  :value="selectedReceiptCameraId"
+                  :disabled="receiptCameraDevices.length === 0"
+                  @change="handleReceiptCameraChange"
+                >
+                  <option value="" disabled>
+                    {{ receiptCameraDevices.length ? 'Select a camera' : 'Detecting cameras...' }}
+                  </option>
+                  <option
+                    v-for="(device, index) in receiptCameraDevices"
+                    :key="device.deviceId"
+                    :value="device.deviceId"
+                  >
+                    {{ device.label || `Camera ${index + 1}` }}
+                  </option>
+                </select>
+              </div>
+              <p v-if="receiptCameraMessage" class="camera-fallback" role="status">
+                {{ receiptCameraMessage }}
+              </p>
+              <div
+                ref="receiptCameraStageRef"
+                class="receipt-webcam-stage"
+                role="button"
+                tabindex="0"
+                aria-label="Capture and scan receipt"
+                @click="captureReceiptWebcam"
+                @keydown.enter.prevent="captureReceiptWebcam"
+                @keydown.space.prevent="captureReceiptWebcam"
+              >
+                <video
+                  ref="receiptVideoRef"
+                  class="receipt-webcam-video"
+                  autoplay
+                  playsinline
+                  @canplay="handleReceiptCameraReady"
+                  @playing="handleReceiptCameraReady"
+                  @error="handleReceiptCameraError"
+                />
+                <div class="receipt-camera-frame" aria-hidden="true">
+                  <span class="receipt-grid-line receipt-grid-v-one" />
+                  <span class="receipt-grid-line receipt-grid-v-two" />
+                  <span class="receipt-grid-line receipt-grid-h-one" />
+                  <span class="receipt-grid-line receipt-grid-h-two" />
+                </div>
+              </div>
+              <div class="camera-actions">
+                <UButton type="button" color="neutral" @click="captureReceiptWebcam">
+                  <UIcon name="i-lucide-scan-line" />
+                  Capture & scan
+                </UButton>
+                <UButton type="button" color="neutral" variant="outline" @click="stopReceiptWebcam">
+                  Cancel
+                </UButton>
+              </div>
+            </template>
+          </UModal>
 
           <section
             v-if="receiptFormOpen"
@@ -3301,6 +3514,97 @@ onUnmounted(clearReceiptPreviewUrl)
   display: flex;
   align-items: center;
   gap: 16px;
+}
+
+.receipt-file-input {
+  display: none;
+}
+
+.receipt-webcam-stage {
+  position: relative;
+  width: 100%;
+  min-height: 320px;
+  max-height: 70vh;
+  overflow: hidden;
+  background: #050608;
+  cursor: crosshair;
+}
+
+.receipt-webcam-video {
+  display: block;
+  width: 100%;
+  min-height: 320px;
+  max-height: 70vh;
+  object-fit: cover;
+}
+
+.receipt-camera-frame {
+  position: absolute;
+  left: 9%;
+  top: 16%;
+  width: 82%;
+  height: 68%;
+  border: 2px solid #fff;
+  box-shadow: 0 0 0 999px rgba(0, 0, 0, .42);
+  pointer-events: none;
+}
+
+.receipt-grid-line {
+  position: absolute;
+  background: rgba(255, 255, 255, .58);
+}
+
+.receipt-grid-v-one,
+.receipt-grid-v-two {
+  top: 0;
+  bottom: 0;
+  width: 1px;
+}
+
+.receipt-grid-v-one { left: 33.333%; }
+.receipt-grid-v-two { left: 66.666%; }
+
+.receipt-grid-h-one,
+.receipt-grid-h-two {
+  left: 0;
+  right: 0;
+  height: 1px;
+}
+
+.receipt-grid-h-one { top: 33.333%; }
+.receipt-grid-h-two { top: 66.666%; }
+
+.camera-device-picker {
+  display: grid;
+  grid-template-columns: auto 1fr;
+  align-items: center;
+  gap: 10px;
+  padding-bottom: 10px;
+  color: #c7cede;
+  font-size: 13px;
+}
+
+.camera-device-picker select {
+  min-width: 0;
+  min-height: 38px;
+  border: 1px solid rgba(255,255,255,.18);
+  border-radius: 4px;
+  background: #11151f;
+  color: #f7f8fb;
+  padding: 7px 10px;
+}
+
+.camera-fallback {
+  margin: 0 0 10px;
+  color: #ffd8a8;
+  font-size: 13px;
+}
+
+.camera-actions {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 8px;
+  padding-top: 12px;
 }
 
 .receipt-toggle-button,
