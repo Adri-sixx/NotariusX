@@ -269,28 +269,46 @@ export default defineEventHandler(async (event) => {
     })
   }
 
+  const { data: deletedReceipt, error: deleteError } = await supabase
+    .from('receipts')
+    .delete()
+    .eq('id', receiptId)
+    .eq('workspace_id', workspaceId)
+    .select('id')
+    .maybeSingle()
+
+  if (deleteError) {
+    throw createError(getDatabaseStatus(deleteError))
+  }
+  if (!deletedReceipt) {
+    throw createError({
+      statusCode: 404,
+      statusMessage: 'Receipt not found in this workspace.'
+    })
+  }
+
+  // Optional audit, usage, and storage cleanup must never turn a successful
+  // receipt delete into an HTTP 500. These failures are logged for follow-up.
   const analysisCleanupError = await removeReceiptFromAnalyses(
     supabase,
     workspaceId,
     receiptId
   )
   if (analysisCleanupError) {
-    throw createError(getDatabaseStatus(analysisCleanupError))
+    console.error('Receipt deleted but purchase analysis cleanup failed.', {
+      receiptId,
+      workspaceId,
+      error: analysisCleanupError.message
+    })
   }
 
   const usageCleanupError = await decrementReceiptUsage(supabase, receipt)
   if (usageCleanupError) {
-    throw createError(getDatabaseStatus(usageCleanupError))
-  }
-
-  const { error: deleteError } = await supabase
-    .from('receipts')
-    .delete()
-    .eq('id', receiptId)
-    .eq('workspace_id', workspaceId)
-
-  if (deleteError) {
-    throw createError(getDatabaseStatus(deleteError))
+    console.error('Receipt deleted but usage cleanup failed.', {
+      receiptId,
+      workspaceId,
+      error: usageCleanupError.message
+    })
   }
 
   if (receipt.drive_file_url) {

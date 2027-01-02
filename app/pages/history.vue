@@ -331,7 +331,7 @@ async function deleteReceipt(receipt: ReceiptRow) {
   deletingReceiptId.value = receipt.id
 
   try {
-    await $fetch(`/api/receipts/${receipt.id}`, {
+    await $fetch(`/api/receipts/${encodeURIComponent(receipt.id)}`, {
       method: 'DELETE',
       body: {
         workspace_id: workspace.value.id

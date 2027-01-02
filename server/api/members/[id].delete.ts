@@ -105,25 +105,19 @@ export default defineEventHandler(async (event) => {
     })
   }
 
-  // Release receipts first. Both receipt links are intentionally non-destructive:
-  // deleting a submitter or assignee must not delete the submitted receipt.
-  const { error: memberReceiptError } = await supabase
-    .from('receipts')
-    .update({ member_id: null })
-    .eq('member_id', memberId)
-    .eq('workspace_id', workspaceId)
-
-  if (memberReceiptError) {
-    throw createError(getDatabaseStatus(memberReceiptError))
-  }
-
+  // The submitted_by_member_id foreign key uses ON DELETE SET NULL. This
+  // explicitly nulls the link too for deployments that are missing that FK.
   const { error: submittedReceiptError } = await supabase
     .from('receipts')
     .update({ submitted_by_member_id: null })
     .eq('submitted_by_member_id', memberId)
     .eq('workspace_id', workspaceId)
 
-  if (submittedReceiptError) {
+  if (
+    submittedReceiptError
+    && submittedReceiptError.code !== 'PGRST204'
+    && !/submitted_by_member_id|column .* does not exist/i.test(submittedReceiptError.message || '')
+  ) {
     throw createError(getDatabaseStatus(submittedReceiptError))
   }
 

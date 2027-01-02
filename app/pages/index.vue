@@ -1461,7 +1461,7 @@ async function deleteMember(memberId: string) {
   teamActionError.value = ''
 
   try {
-    await $fetch(`/api/members/${memberId}`, {
+    await $fetch(`/api/members/${encodeURIComponent(memberId)}`, {
       method: 'DELETE',
       body: {
         workspace_id: workspace.value.id
