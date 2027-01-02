@@ -1217,15 +1217,12 @@ async function deleteReceipt(receipt: Receipt) {
   receiptActionPendingId.value = `${receipt.id}:delete`
 
   try {
-    const { error } = await supabase
-      .from('receipts')
-      .delete()
-      .eq('id', receipt.id)
-      .eq('workspace_id', workspaceId)
-
-    if (error) {
-      throw error
-    }
+    await $fetch(`/api/receipts/${encodeURIComponent(receipt.id)}`, {
+      method: 'DELETE',
+      body: {
+        workspace_id: workspaceId
+      }
+    })
 
     await loadWorkspaceActivity(workspaceId)
   } catch (error) {

@@ -40,6 +40,20 @@ export type TeamMemberDatabase = {
         }
         Relationships: []
       }
+      receipts: {
+        Row: {
+          id: string
+          workspace_id: string
+          member_id: string | null
+          submitted_by_member_id: string | null
+        }
+        Insert: Record<string, never>
+        Update: {
+          member_id?: string | null
+          submitted_by_member_id?: string | null
+        }
+        Relationships: []
+      }
     }
     Views: Record<string, never>
     Functions: Record<string, never>
