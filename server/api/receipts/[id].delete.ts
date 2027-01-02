@@ -69,6 +69,33 @@ type ReceiptDeleteBody = {
   workspace_id?: unknown
 }
 
+const DELETE_STEP_TIMEOUT_MS = 7000
+
+async function withDeleteTimeout<T>(
+  label: string,
+  operation: (signal: AbortSignal) => PromiseLike<T> | T,
+  timeoutMs = DELETE_STEP_TIMEOUT_MS
+) {
+  const controller = new AbortController()
+  let timer: ReturnType<typeof setTimeout> | undefined
+
+  try {
+    return await Promise.race([
+      Promise.resolve(operation(controller.signal)),
+      new Promise<never>((_, reject) => {
+        timer = setTimeout(() => {
+          controller.abort()
+          reject(new Error(`Delete receipt timeout: ${label}`))
+        }, timeoutMs)
+      })
+    ])
+  } finally {
+    if (timer) {
+      clearTimeout(timer)
+    }
+  }
+}
+
 function receiptStoragePath(value: string) {
   if (!/^https?:\/\//i.test(value)) {
     return value
@@ -124,24 +151,33 @@ async function removeReceiptFromAnalyses(
   workspaceId: string,
   receiptId: string
 ) {
-  const { data: analyses, error } = await supabase
-    .from('purchase_analyses')
-    .select('id, receipt_ids')
-    .eq('workspace_id', workspaceId)
-    .contains('receipt_ids', [receiptId])
+  console.log('[delete-receipt] cleanup purchase analyses')
+  const { data: analyses, error } = await withDeleteTimeout(
+    'purchase analysis query',
+    signal => supabase
+      .from('purchase_analyses')
+      .select('id, receipt_ids')
+      .eq('workspace_id', workspaceId)
+      .contains('receipt_ids', [receiptId])
+      .abortSignal(signal)
+  )
 
   if (error || !analyses) {
     return error
   }
 
   for (const analysis of analyses) {
-    const { error: updateError } = await supabase
-      .from('purchase_analyses')
-      .update({
-        receipt_ids: (analysis.receipt_ids || []).filter(id => id !== receiptId)
-      })
-      .eq('id', analysis.id)
-      .eq('workspace_id', workspaceId)
+    const { error: updateError } = await withDeleteTimeout(
+      'purchase analysis update',
+      signal => supabase
+        .from('purchase_analyses')
+        .update({
+          receipt_ids: (analysis.receipt_ids || []).filter(id => id !== receiptId)
+        })
+        .eq('id', analysis.id)
+        .eq('workspace_id', workspaceId)
+        .abortSignal(signal)
+    )
 
     if (updateError) {
       return updateError
@@ -163,12 +199,17 @@ async function decrementReceiptUsage(
     return null
   }
 
-  const { data: usageLog, error: usageError } = await supabase
-    .from('usage_logs')
-    .select('receipts_processed')
-    .eq('workspace_id', receipt.workspace_id)
-    .eq('month_year', monthYear)
-    .maybeSingle()
+  console.log('[delete-receipt] cleanup usage log')
+  const { data: usageLog, error: usageError } = await withDeleteTimeout(
+    'usage log query',
+    signal => supabase
+      .from('usage_logs')
+      .select('receipts_processed')
+      .eq('workspace_id', receipt.workspace_id)
+      .eq('month_year', monthYear)
+      .abortSignal(signal)
+      .maybeSingle()
+  )
 
   if (usageError) {
     return usageError
@@ -179,27 +220,40 @@ async function decrementReceiptUsage(
 
   const remaining = Math.max(0, usageLog.receipts_processed - 1)
   if (remaining === 0) {
-    const { error: deleteError } = await supabase
-      .from('usage_logs')
-      .delete()
-      .eq('workspace_id', receipt.workspace_id)
-      .eq('month_year', monthYear)
+    const { error: deleteError } = await withDeleteTimeout(
+      'usage log delete',
+      signal => supabase
+        .from('usage_logs')
+        .delete()
+        .eq('workspace_id', receipt.workspace_id)
+        .eq('month_year', monthYear)
+        .abortSignal(signal)
+    )
     return deleteError
   }
 
-  const { error: updateError } = await supabase
-    .from('usage_logs')
-    .update({ receipts_processed: remaining })
-    .eq('workspace_id', receipt.workspace_id)
-    .eq('month_year', monthYear)
+  const { error: updateError } = await withDeleteTimeout(
+    'usage log update',
+    signal => supabase
+      .from('usage_logs')
+      .update({ receipts_processed: remaining })
+      .eq('workspace_id', receipt.workspace_id)
+      .eq('month_year', monthYear)
+      .abortSignal(signal)
+  )
   return updateError
 }
 
 export default defineEventHandler(async (event) => {
+  console.log('[delete-receipt] start')
   let user
   try {
-    user = await serverSupabaseUser(event)
-  } catch {
+    console.log('[delete-receipt] auth check')
+    user = await withDeleteTimeout('auth check', () => serverSupabaseUser(event), 5000)
+  } catch (error) {
+    console.error('[delete-receipt] auth failed', {
+      error: error instanceof Error ? error.message : String(error)
+    })
     throw createError({
       statusCode: 503,
       statusMessage: 'Authentication service is temporarily unavailable.'
@@ -207,6 +261,7 @@ export default defineEventHandler(async (event) => {
   }
 
   if (typeof user?.sub !== 'string') {
+    console.warn('[delete-receipt] auth missing user')
     throw createError({
       statusCode: 401,
       statusMessage: 'Sign in to delete a receipt.'
@@ -214,7 +269,20 @@ export default defineEventHandler(async (event) => {
   }
 
   const receiptId = getRouterParam(event, 'id')
-  const body = await readBody<ReceiptDeleteBody | null>(event)
+  console.log('[delete-receipt] read request body')
+  let body: ReceiptDeleteBody | null
+  try {
+    body = await withDeleteTimeout(
+      'read request body',
+      () => readBody<ReceiptDeleteBody | null>(event),
+      3000
+    )
+  } catch (error) {
+    console.error('[delete-receipt] request body timeout', {
+      error: error instanceof Error ? error.message : String(error)
+    })
+    throw createError({ statusCode: 400, statusMessage: 'The delete request body could not be read.' })
+  }
 
   if (!receiptId || typeof body?.workspace_id !== 'string' || !body.workspace_id.trim()) {
     throw createError({
@@ -228,16 +296,23 @@ export default defineEventHandler(async (event) => {
   let workspace
   let workspaceError
   try {
-    const result = await supabase
-      .from('workspaces')
-      .select('id, owner_id')
-      .eq('id', workspaceId)
-      .eq('owner_id', user.sub)
-      .maybeSingle()
+    console.log('[delete-receipt] query workspace')
+    const result = await withDeleteTimeout('workspace ownership query', signal =>
+      supabase
+        .from('workspaces')
+        .select('id, owner_id')
+        .eq('id', workspaceId)
+        .eq('owner_id', user.sub)
+        .abortSignal(signal)
+        .maybeSingle()
+    )
     workspace = result.data
     workspaceError = result.error
-  } catch {
-    workspaceError = { message: 'Database connection failed.' }
+  } catch (error) {
+    console.error('[delete-receipt] workspace query failed', {
+      error: error instanceof Error ? error.message : String(error)
+    })
+    workspaceError = { message: 'Database connection timed out.' }
   }
 
   if (workspaceError) {
@@ -251,12 +326,27 @@ export default defineEventHandler(async (event) => {
     })
   }
 
-  const { data: receipt, error: receiptError } = await supabase
-    .from('receipts')
-    .select('*')
-    .eq('id', receiptId)
-    .eq('workspace_id', workspaceId)
-    .maybeSingle()
+  console.log('[delete-receipt] query receipt')
+  let receipt
+  let receiptError
+  try {
+    const result = await withDeleteTimeout('receipt lookup', signal =>
+      supabase
+        .from('receipts')
+        .select('*')
+        .eq('id', receiptId)
+        .eq('workspace_id', workspaceId)
+        .abortSignal(signal)
+        .maybeSingle()
+    )
+    receipt = result.data
+    receiptError = result.error
+  } catch (error) {
+    console.error('[delete-receipt] receipt query timeout', {
+      error: error instanceof Error ? error.message : String(error)
+    })
+    throw createError({ statusCode: 504, statusMessage: 'Receipt lookup timed out.' })
+  }
 
   if (receiptError) {
     throw createError(getDatabaseStatus(receiptError))
@@ -269,13 +359,28 @@ export default defineEventHandler(async (event) => {
     })
   }
 
-  const { data: deletedReceipt, error: deleteError } = await supabase
-    .from('receipts')
-    .delete()
-    .eq('id', receiptId)
-    .eq('workspace_id', workspaceId)
-    .select('id')
-    .maybeSingle()
+  console.log('[delete-receipt] delete row')
+  let deletedReceipt
+  let deleteError
+  try {
+    const result = await withDeleteTimeout('receipt delete', signal =>
+      supabase
+        .from('receipts')
+        .delete()
+        .eq('id', receiptId)
+        .eq('workspace_id', workspaceId)
+        .select('id')
+        .abortSignal(signal)
+        .maybeSingle()
+    )
+    deletedReceipt = result.data
+    deleteError = result.error
+  } catch (error) {
+    console.error('[delete-receipt] delete row timeout', {
+      error: error instanceof Error ? error.message : String(error)
+    })
+    throw createError({ statusCode: 504, statusMessage: 'Receipt delete timed out.' })
+  }
 
   if (deleteError) {
     throw createError(getDatabaseStatus(deleteError))
@@ -289,25 +394,37 @@ export default defineEventHandler(async (event) => {
 
   // Optional audit, usage, and storage cleanup must never turn a successful
   // receipt delete into an HTTP 500. These failures are logged for follow-up.
-  const analysisCleanupError = await removeReceiptFromAnalyses(
-    supabase,
-    workspaceId,
-    receiptId
-  )
-  if (analysisCleanupError) {
-    console.error('Receipt deleted but purchase analysis cleanup failed.', {
-      receiptId,
+  try {
+    const analysisCleanupError = await removeReceiptFromAnalyses(
+      supabase,
       workspaceId,
-      error: analysisCleanupError.message
+      receiptId
+    )
+    if (analysisCleanupError) {
+      console.error('[delete-receipt] purchase analysis cleanup failed', {
+        receiptId,
+        error: analysisCleanupError.message
+      })
+    }
+  } catch (error) {
+    console.error('[delete-receipt] purchase analysis cleanup timeout', {
+      receiptId,
+      error: error instanceof Error ? error.message : String(error)
     })
   }
 
-  const usageCleanupError = await decrementReceiptUsage(supabase, receipt)
-  if (usageCleanupError) {
-    console.error('Receipt deleted but usage cleanup failed.', {
+  try {
+    const usageCleanupError = await decrementReceiptUsage(supabase, receipt)
+    if (usageCleanupError) {
+      console.error('[delete-receipt] usage cleanup failed', {
+        receiptId,
+        error: usageCleanupError.message
+      })
+    }
+  } catch (error) {
+    console.error('[delete-receipt] usage cleanup timeout', {
       receiptId,
-      workspaceId,
-      error: usageCleanupError.message
+      error: error instanceof Error ? error.message : String(error)
     })
   }
 
@@ -315,22 +432,27 @@ export default defineEventHandler(async (event) => {
     const storagePath = receiptStoragePath(receipt.drive_file_url)
 
     if (storagePath) {
+      console.log('[delete-receipt] cleanup storage')
       try {
-        const { error: storageError } = await supabase.storage
-          .from('receipts')
-          .remove([storagePath])
+        const { error: storageError } = await withDeleteTimeout(
+          'storage cleanup',
+          () => supabase.storage
+            .from('receipts')
+            .remove([storagePath]),
+          5000
+        )
 
         if (storageError && !isNotFoundStorageError(storageError)) {
-          console.error('Receipt row deleted but storage cleanup failed.', {
+          console.error('[delete-receipt] storage cleanup failed', {
             receiptId,
-            workspaceId,
             error: storageError.message
           })
+        } else {
+          console.log('[delete-receipt] storage cleanup complete')
         }
       } catch (error) {
-        console.error('Receipt row deleted but storage cleanup threw.', {
+        console.error('[delete-receipt] storage cleanup timeout', {
           receiptId,
-          workspaceId,
           error: error instanceof Error ? error.message : String(error)
         })
       }
@@ -339,5 +461,6 @@ export default defineEventHandler(async (event) => {
 
   queueReceiptSheetsSync(event, 'delete', receipt)
 
+  console.log('[delete-receipt] complete')
   return { success: true }
 })

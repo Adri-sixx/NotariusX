@@ -125,23 +125,29 @@ export async function syncReceiptToSheets(
   }
 
   try {
-    const response = await fetch(url, {
-      method: 'POST',
-      headers: {
-        'content-type': 'application/json'
-      },
-      body: JSON.stringify({
-        token,
-        action,
-        receipt: buildSheetsReceipt(event, receipt)
+    const controller = new AbortController()
+    const timeout = setTimeout(() => controller.abort(), 7000)
+    try {
+      const response = await fetch(url, {
+        method: 'POST',
+        headers: {
+          'content-type': 'application/json'
+        },
+        body: JSON.stringify({
+          token,
+          action,
+          receipt: buildSheetsReceipt(event, receipt)
+        }),
+        signal: controller.signal
       })
-    })
 
-    if (!response.ok) {
-      throw new Error(`Google Sheets webhook returned ${response.status}.`)
+      if (!response.ok) {
+        throw new Error(`Google Sheets webhook returned ${response.status}.`)
+      }
+      return true
+    } finally {
+      clearTimeout(timeout)
     }
-
-    return true
   } catch (error) {
     console.error('Google Sheets sync failed.', {
       action,
