@@ -33,12 +33,12 @@ function detectReceiptBounds(canvas: HTMLCanvasElement): ReceiptBounds {
   for (let y = 1; y < height - 1; y++) {
     for (let x = 1; x < width - 1; x++) {
       const index = y * width + x
-      const gx =
-        -gray[index - width - 1]! - 2 * gray[index - 1]! - gray[index + width - 1]!
-        + gray[index - width + 1]! + 2 * gray[index + 1]! + gray[index + width + 1]!
-      const gy =
-        -gray[index - width - 1]! - 2 * gray[index - width]! - gray[index - width + 1]!
-        + gray[index + width - 1]! + 2 * gray[index + width]! + gray[index + width + 1]!
+      const gx
+        = -gray[index - width - 1]! - 2 * gray[index - 1]! - gray[index + width - 1]!
+          + gray[index - width + 1]! + 2 * gray[index + 1]! + gray[index + width + 1]!
+      const gy
+        = -gray[index - width - 1]! - 2 * gray[index - width]! - gray[index - width + 1]!
+          + gray[index + width - 1]! + 2 * gray[index + width]! + gray[index + width + 1]!
       const value = Math.min(255, Math.round(Math.sqrt(gx * gx + gy * gy) / 4))
       magnitude[index] = value
       histogram[value]!++

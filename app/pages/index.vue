@@ -2263,7 +2263,10 @@ onUnmounted(() => {
                   :disabled="receiptCameraDevices.length === 0"
                   @change="handleReceiptCameraChange"
                 >
-                  <option value="" disabled>
+                  <option
+                    value=""
+                    disabled
+                  >
                     {{ receiptCameraDevices.length ? 'Select a camera' : 'Detecting cameras...' }}
                   </option>
                   <option
@@ -2275,7 +2278,11 @@ onUnmounted(() => {
                   </option>
                 </select>
               </div>
-              <p v-if="receiptCameraMessage" class="camera-fallback" role="status">
+              <p
+                v-if="receiptCameraMessage"
+                class="camera-fallback"
+                role="status"
+              >
                 {{ receiptCameraMessage }}
               </p>
               <div
@@ -2298,7 +2305,10 @@ onUnmounted(() => {
                   @playing="handleReceiptCameraReady"
                   @error="handleReceiptCameraError"
                 />
-                <div class="receipt-camera-frame" aria-hidden="true">
+                <div
+                  class="receipt-camera-frame"
+                  aria-hidden="true"
+                >
                   <span class="receipt-grid-line receipt-grid-v-one" />
                   <span class="receipt-grid-line receipt-grid-v-two" />
                   <span class="receipt-grid-line receipt-grid-h-one" />
@@ -2316,7 +2326,12 @@ onUnmounted(() => {
                   <UIcon name="i-lucide-scan-line" />
                   Capture & scan
                 </UButton>
-                <UButton type="button" color="neutral" variant="outline" @click="stopReceiptWebcam">
+                <UButton
+                  type="button"
+                  color="neutral"
+                  variant="outline"
+                  @click="stopReceiptWebcam"
+                >
                   Cancel
                 </UButton>
               </div>

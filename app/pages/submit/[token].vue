@@ -366,18 +366,32 @@ async function submitReceipt() {
         <span>RECEIPT SUBMISSION</span>
       </header>
 
-      <div v-if="loadingAccess" class="submit-state">
-        <UIcon name="i-lucide-loader-circle" class="spin" />
+      <div
+        v-if="loadingAccess"
+        class="submit-state"
+      >
+        <UIcon
+          name="i-lucide-loader-circle"
+          class="spin"
+        />
         <p>Validating submit link...</p>
       </div>
 
-      <div v-else-if="accessError" class="submit-state denied" role="alert">
+      <div
+        v-else-if="accessError"
+        class="submit-state denied"
+        role="alert"
+      >
         <UIcon name="i-lucide-shield-x" />
         <h1>Access denied</h1>
         <p>{{ accessError }}</p>
       </div>
 
-      <div v-else-if="complete" class="submit-state complete" role="status">
+      <div
+        v-else-if="complete"
+        class="submit-state complete"
+        role="status"
+      >
         <UIcon name="i-lucide-circle-check" />
         <h1>Receipt submitted</h1>
         <p>Your receipt is now PENDING for owner review.</p>
@@ -391,7 +405,10 @@ async function submitReceipt() {
         </div>
 
         <div class="photo-picker">
-          <div v-if="!previewUrl" class="photo-input">
+          <div
+            v-if="!previewUrl"
+            class="photo-input"
+          >
             <div class="photo-placeholder">
               <UIcon name="i-lucide-camera" />
               <strong>Scan receipt</strong>
@@ -404,12 +421,24 @@ async function submitReceipt() {
             :src="previewUrl"
             alt="Receipt preview"
           >
-          <div v-if="!previewUrl" class="photo-actions">
-            <UButton type="button" color="neutral" @click.stop="openCapture">
+          <div
+            v-if="!previewUrl"
+            class="photo-actions"
+          >
+            <UButton
+              type="button"
+              color="neutral"
+              @click.stop="openCapture"
+            >
               <UIcon name="i-lucide-camera" />
               {{ isMobile ? 'Scan camera' : 'Scan webcam' }}
             </UButton>
-            <UButton type="button" color="neutral" variant="outline" @click.stop="openGallery">
+            <UButton
+              type="button"
+              color="neutral"
+              variant="outline"
+              @click.stop="openGallery"
+            >
               <UIcon name="i-lucide-image-up" />
               Choose from gallery
             </UButton>
@@ -445,7 +474,10 @@ async function submitReceipt() {
             v-if="scanState === 'scanning'"
             class="extracting"
           >
-            <UIcon name="i-lucide-loader-circle" class="spin" />
+            <UIcon
+              name="i-lucide-loader-circle"
+              class="spin"
+            />
             Scanning receipt...
           </div>
         </div>
@@ -464,7 +496,10 @@ async function submitReceipt() {
                 :disabled="cameraDevices.length === 0"
                 @change="handleCameraChange"
               >
-                <option value="" disabled>
+                <option
+                  value=""
+                  disabled
+                >
                   {{ cameraDevices.length ? 'Select a camera' : 'Detecting cameras...' }}
                 </option>
                 <option
@@ -476,7 +511,11 @@ async function submitReceipt() {
                 </option>
               </select>
             </div>
-            <p v-if="cameraMessage" class="camera-fallback" role="status">
+            <p
+              v-if="cameraMessage"
+              class="camera-fallback"
+              role="status"
+            >
               {{ cameraMessage }}
             </p>
             <div
@@ -499,7 +538,10 @@ async function submitReceipt() {
                 @playing="handleCameraReady"
                 @error="handleCameraError"
               />
-              <div class="receipt-frame" aria-hidden="true">
+              <div
+                class="receipt-frame"
+                aria-hidden="true"
+              >
                 <span class="grid-line vertical one" />
                 <span class="grid-line vertical two" />
                 <span class="grid-line horizontal one" />
@@ -517,7 +559,12 @@ async function submitReceipt() {
                 <UIcon name="i-lucide-scan-line" />
                 Capture & scan
               </UButton>
-              <UButton type="button" color="neutral" variant="outline" @click="stopWebcam">
+              <UButton
+                type="button"
+                color="neutral"
+                variant="outline"
+                @click="stopWebcam"
+              >
                 Cancel
               </UButton>
             </div>
@@ -539,18 +586,44 @@ async function submitReceipt() {
           </template>
         </UModal>
 
-        <UForm :state="form" class="submit-form" @submit="submitReceipt">
-          <p v-if="scanState === 'review'" class="review-notice" role="status">
+        <UForm
+          :state="form"
+          class="submit-form"
+          @submit="submitReceipt"
+        >
+          <p
+            v-if="scanState === 'review'"
+            class="review-notice"
+            role="status"
+          >
             Review and edit the extracted details before submitting.
           </p>
-          <p v-else-if="scanState === 'failed'" class="review-notice manual-notice" role="status">
+          <p
+            v-else-if="scanState === 'failed'"
+            class="review-notice manual-notice"
+            role="status"
+          >
             Scan unavailable. Upload a photo or enter the details manually.
           </p>
-          <p v-if="scanState === 'failed'" class="scan-actions">
-            <UButton type="button" color="neutral" variant="outline" :disabled="!lastScanFile" @click="retryScan">
+          <p
+            v-if="scanState === 'failed'"
+            class="scan-actions"
+          >
+            <UButton
+              type="button"
+              color="neutral"
+              variant="outline"
+              :disabled="!lastScanFile"
+              @click="retryScan"
+            >
               Coba scan lagi
             </UButton>
-            <UButton type="button" color="neutral" variant="soft" @click="continueManual">
+            <UButton
+              type="button"
+              color="neutral"
+              variant="soft"
+              @click="continueManual"
+            >
               Lanjut isi manual
             </UButton>
           </p>
@@ -560,7 +633,10 @@ async function submitReceipt() {
             required
             :class="{ 'low-confidence-field': scanConfidence !== null && scanConfidence < 0.7 }"
           >
-            <UInput v-model="form.merchantName" required />
+            <UInput
+              v-model="form.merchantName"
+              required
+            />
           </UFormField>
           <UFormField
             label="Date"
@@ -568,7 +644,11 @@ async function submitReceipt() {
             required
             :class="{ 'low-confidence-field': scanConfidence !== null && scanConfidence < 0.7 }"
           >
-            <UInput v-model="form.transactionDate" type="date" required />
+            <UInput
+              v-model="form.transactionDate"
+              type="date"
+              required
+            />
           </UFormField>
           <UFormField
             label="Total"
@@ -576,14 +656,25 @@ async function submitReceipt() {
             required
             :class="{ 'low-confidence-field': scanConfidence !== null && scanConfidence < 0.7 }"
           >
-            <UInput v-model="form.totalAmount" type="number" min="0" step="0.01" required />
+            <UInput
+              v-model="form.totalAmount"
+              type="number"
+              min="0"
+              step="0.01"
+              required
+            />
           </UFormField>
           <UFormField
             label="Tax"
             name="taxOrService"
             :class="{ 'low-confidence-field': scanConfidence !== null && scanConfidence < 0.7 }"
           >
-            <UInput v-model="form.taxOrService" type="number" min="0" step="0.01" />
+            <UInput
+              v-model="form.taxOrService"
+              type="number"
+              min="0"
+              step="0.01"
+            />
           </UFormField>
           <UFormField
             label="Category"
@@ -591,10 +682,20 @@ async function submitReceipt() {
             required
             :class="{ 'low-confidence-field': scanConfidence !== null && scanConfidence < 0.7 }"
           >
-            <UInput v-model="form.category" required />
+            <UInput
+              v-model="form.category"
+              required
+            />
           </UFormField>
-          <UFormField label="Notes" name="notes" class="notes-field">
-            <UTextarea v-model="form.notes" :rows="3" />
+          <UFormField
+            label="Notes"
+            name="notes"
+            class="notes-field"
+          >
+            <UTextarea
+              v-model="form.notes"
+              :rows="3"
+            />
           </UFormField>
 
           <UFormField
@@ -603,13 +704,26 @@ async function submitReceipt() {
             required
             :class="{ 'low-confidence-field': scanConfidence !== null && scanConfidence < 0.7 }"
           >
-            <UInput v-model="form.currencyCode" maxlength="3" required />
+            <UInput
+              v-model="form.currencyCode"
+              maxlength="3"
+              required
+            />
           </UFormField>
-          <UFormField label="Receipt number" name="receiptNumber">
+          <UFormField
+            label="Receipt number"
+            name="receiptNumber"
+          >
             <UInput v-model="form.receiptNumber" />
           </UFormField>
-          <UFormField label="Time" name="transactionTime">
-            <UInput v-model="form.transactionTime" type="time" />
+          <UFormField
+            label="Time"
+            name="transactionTime"
+          >
+            <UInput
+              v-model="form.transactionTime"
+              type="time"
+            />
           </UFormField>
 
           <p
