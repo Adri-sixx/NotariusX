@@ -217,6 +217,7 @@ const receiptCameraDevices = ref<MediaDeviceInfo[]>([])
 const selectedReceiptCameraId = ref('')
 const receiptCameraReady = ref(false)
 const receiptCameraMessage = ref('')
+const receiptCameraCapturePending = ref(false)
 let receiptWebcamStream: MediaStream | null = null
 const { captureVideoFrame } = useReceiptScanner()
 
@@ -867,6 +868,10 @@ watch(receiptWebcamOpen, (open) => {
 })
 
 async function captureReceiptWebcam() {
+  if (receiptCameraCapturePending.value) {
+    return
+  }
+
   const video = receiptVideoRef.value
   const stage = receiptCameraStageRef.value
   if (!video || !stage || !receiptWebcamStream) {
@@ -874,6 +879,7 @@ async function captureReceiptWebcam() {
     return
   }
 
+  receiptCameraCapturePending.value = true
   try {
     const file = await captureVideoFrame(video, stage)
     stopReceiptWebcam()
@@ -882,6 +888,8 @@ async function captureReceiptWebcam() {
     receiptFormError.value = error instanceof Error
       ? error.message
       : 'Unable to capture the receipt. Try uploading a photo.'
+  } finally {
+    receiptCameraCapturePending.value = false
   }
 }
 
@@ -2276,6 +2284,7 @@ onUnmounted(() => {
                 role="button"
                 tabindex="0"
                 aria-label="Capture and scan receipt"
+                :aria-busy="receiptCameraCapturePending"
                 @click="captureReceiptWebcam"
                 @keydown.enter.prevent="captureReceiptWebcam"
                 @keydown.space.prevent="captureReceiptWebcam"
@@ -2297,7 +2306,13 @@ onUnmounted(() => {
                 </div>
               </div>
               <div class="camera-actions">
-                <UButton type="button" color="neutral" @click="captureReceiptWebcam">
+                <UButton
+                  type="button"
+                  color="neutral"
+                  :loading="receiptCameraCapturePending"
+                  :disabled="receiptCameraCapturePending"
+                  @click="captureReceiptWebcam"
+                >
                   <UIcon name="i-lucide-scan-line" />
                   Capture & scan
                 </UButton>

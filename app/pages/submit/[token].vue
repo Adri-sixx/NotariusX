@@ -30,6 +30,7 @@ const cameraDevices = ref<MediaDeviceInfo[]>([])
 const selectedCameraId = ref('')
 const cameraReady = ref(false)
 const cameraMessage = ref('')
+const cameraCapturePending = ref(false)
 const isMobile = ref(false)
 let webcamStream: MediaStream | null = null
 let lastScanFile: File | null = null
@@ -280,6 +281,10 @@ watch(webcamOpen, (open) => {
 })
 
 async function captureWebcam() {
+  if (cameraCapturePending.value) {
+    return
+  }
+
   const video = videoRef.value
   const stage = cameraStageRef.value
   if (!video || !stage || !webcamStream) {
@@ -287,6 +292,7 @@ async function captureWebcam() {
     return
   }
 
+  cameraCapturePending.value = true
   try {
     const file = await captureVideoFrame(video, stage)
     stopWebcam()
@@ -296,6 +302,8 @@ async function captureWebcam() {
       ? error.message
       : 'Unable to capture the receipt. Try uploading a photo.'
     scanState.value = 'failed'
+  } finally {
+    cameraCapturePending.value = false
   }
 }
 
@@ -477,6 +485,7 @@ async function submitReceipt() {
               role="button"
               tabindex="0"
               aria-label="Capture and scan receipt"
+              :aria-busy="cameraCapturePending"
               @click="captureWebcam"
               @keydown.enter.prevent="captureWebcam"
               @keydown.space.prevent="captureWebcam"
@@ -498,7 +507,13 @@ async function submitReceipt() {
               </div>
             </div>
             <div class="camera-actions">
-              <UButton type="button" color="neutral" @click="captureWebcam">
+              <UButton
+                type="button"
+                color="neutral"
+                :loading="cameraCapturePending"
+                :disabled="cameraCapturePending"
+                @click="captureWebcam"
+              >
                 <UIcon name="i-lucide-scan-line" />
                 Capture & scan
               </UButton>
